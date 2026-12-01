@@ -708,14 +708,24 @@ community_order <- community_sentiment_nrc |>
 community_sentiment_nrc |>
   filter(community %in% top_communities) |>
   mutate(
-    # Apply the chosen display order and a fixed left-to-right emotion order.
     community = factor(community, levels = community_order),
     sentiment = factor(sentiment, levels = emotions)
   ) |>
-  # A proportional stacked bar shows each community's emotional composition,
-  # making shares comparable even when total word counts differ.
   ggplot(aes(x = n, y = community, fill = sentiment)) +
   geom_bar(stat = "identity", position = "fill") +
+  geom_text(
+    aes(
+      label = ifelse(
+        after_stat(x / tapply(x, y, sum)[as.character(y)]) >= 0.05,
+        scales::percent(after_stat(x / tapply(x, y, sum)[as.character(y)]), accuracy = 1),
+        ""
+      )
+    ),
+    stat = "identity",
+    position = position_fill(vjust = 0.5),
+    size = 3,
+    color = "white"
+  ) +
   scale_fill_manual(values = emotion_palette) +
   scale_x_continuous(labels = scales::percent_format()) +
   labs(
