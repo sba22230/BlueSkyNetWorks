@@ -790,8 +790,13 @@ get_graph_data <- function(num_posts) {
   print("Number of NAs per column:")
   print(na_per_column)
   g <- graph_from_data_frame(d = edges, vertices = nodes, directed = TRUE)
-  # Simplify the graph before returning to the 
-  g <- igraph::simplify(g, remove.multiple = TRUE, remove.loops = TRUE, edge.attr.comb = list("first") )
+  # Simplify the graph before returning to the
+  g <- igraph::simplify(
+    g,
+    remove.multiple = TRUE,
+    remove.loops = TRUE,
+    edge.attr.comb = list("first")
+  )
   return(g)
 }
 
@@ -1590,19 +1595,17 @@ ViewCommunityContrastedByWords <- function(
 }
 
 plot_top_nodes <- function(
-    g,
-    scores,
-    xy,
-    top_n = 50,
-    title = NULL,
-    filename
+  g,
+  scores,
+  xy,
+  top_n = 50,
+  title = NULL,
+  filename
 ) {
-  
   top_nodes <- names(sort(scores, decreasing = TRUE))[seq_len(top_n)]
-  
+
   save_graph_svg(
     plot_or_expr = function() {
-      
       g_top <- induced_subgraph(g, vids = top_nodes)
       comms <- as.factor(V(g_top)$community)
       community_cols <- setNames(
@@ -1614,7 +1617,7 @@ plot_top_nodes <- function(
         alpha.f = 0.6
       )
       xy_top <- xy[match(top_nodes, V(g)$name), ]
-      
+
       plot.igraph(
         g_top,
         layout = xy_top,
@@ -1641,16 +1644,16 @@ plot_top_nodes <- function(
 
 # Worker function: processes one year-month slice
 process_ym <- function(
-    ym,
-    year_month,
-    g,
-    pal,
-    ds_Graphs,
-    save_graph_svg,
-    save_network_svg,
-    plot_word_comparison_date,
-    sql_server_available,
-    render_word_comparison_date
+  ym,
+  year_month,
+  g,
+  pal,
+  ds_Graphs,
+  # save_graph_svg,
+  # save_network_svg,
+  # plot_word_comparison_date,
+  sql_server_available
+  # ,render_word_comparison_date
 ) {
   library(dplyr)
   library(stringr)
@@ -1662,13 +1665,13 @@ process_ym <- function(
   library(network)
   library(RColorBrewer)
   library(tidyr)
-  
+
   # date preparation - build the sub graphs
   eids <- which(year_month == ym)
   if (length(eids) == 0) {
     return(NULL)
   }
-  
+
   nrc <- get_sentiments("nrc")
   sub_g <- igraph::subgraph.edges(g, eids, delete.vertices = TRUE)
   sub_net <- asNetwork(sub_g)
@@ -1677,7 +1680,7 @@ process_ym <- function(
   # Extract edge-level posts and attach community membership from the graph object
   nodes <- igraph::as_data_frame(sub_g, what = "vertices")
   edges <- igraph::as_data_frame(sub_g, what = "edges")
-  
+
   posts <- data.frame(
     name = edges$from,
     text = edges$text,
@@ -1685,7 +1688,7 @@ process_ym <- function(
     document = seq_len(nrow(edges))
   ) |>
     merge(nodes[, c("name", "community")], by = "name", all.x = TRUE)
-  
+
   # Tokenise, clean, and remove stop words.
   # Returns one row per (document, word) with community membership preserved.
   build_tidy_posts <- function(df) {
@@ -1701,7 +1704,7 @@ process_ym <- function(
         "irish"
       )
     )
-    
+
     df |>
       dplyr::filter(!stringr::str_detect(text, "^RT")) |>
       dplyr::mutate(
@@ -1719,21 +1722,21 @@ process_ym <- function(
       ) |>
       dplyr::mutate(document = as.integer(document))
   }
-  
+
   tidy_posts <- build_tidy_posts(posts)
-  
+
   sentiment_analysis <- tidy_posts |>
     inner_join(nrc, by = "word", relationship = "many-to-many")
-  
+
   sentiment_summary <- sentiment_analysis |>
     count(sentiment, sort = TRUE)
-  
+
   counts <- sentiment_summary$n
   names(counts) <- sentiment_summary$sentiment
   counts <- counts[order(counts)]
   global_freq <- tidy_posts |>
     count(word, sort = TRUE)
-  
+
   make_wordcloud_base <- function(freq_df) {
     wordcloud(
       words = freq_df$word,
@@ -1744,11 +1747,11 @@ process_ym <- function(
       colors = RColorBrewer::brewer.pal(8, "Dark2")
     )
   }
-  
+
   # build a grid layout for the plots: 3 rows, 2 columns
   grid_matrix <- matrix(c(1, 2, 1, 3, 1, 4), nrow = 3, byrow = TRUE)
   net_size <- vcount(sub_g)
-  
+
   # plot creation
   cat(
     "Created subgraph for",
@@ -1759,9 +1762,9 @@ process_ym <- function(
     ecount(sub_g),
     "edges\n"
   )
-  
+
   main_title <- paste0("Sub Graph ", net_size, " nodes\n(", ym, ")")
-  
+
   # Precompute vertex aesthetics (bug fix: subg -> sub_g)
   vsize <- if (!is.null(V(sub_g)$pagerank)) {
     V(sub_g)$pagerank + 1
@@ -1773,11 +1776,11 @@ process_ym <- function(
   } else {
     "steelblue"
   }
-  
+
   out_file <- paste0("images/SubGraph_", ym, ".svg")
   svg(out_file, width = 20, height = 12)
   layout(grid_matrix)
-  
+
   # Igraph layout
   if (net_size > 1500) {
     coords <- layout_with_drl(sub_g, options = list(simmer.attraction = 0))
@@ -1792,7 +1795,7 @@ process_ym <- function(
       weights = E(sub_g)$weight %||% rep(1, ecount(sub_g))
     )
   }
-  
+
   # Plot the subgraph using igraph
   plot.igraph(
     sub_g,
@@ -1805,7 +1808,7 @@ process_ym <- function(
     edge.arrow.size = 0.3,
     vertex.color = vcol
   )
-  
+
   # Plot 2 the sentiment barplot
   barplot(
     counts,
@@ -1816,10 +1819,10 @@ process_ym <- function(
     xlab = "Count",
     las = 1
   )
-  
+
   # Plot 3 the word cloud
   make_wordcloud_base(global_freq) # row 2 col 2
-  
+
   # Plot 4 the degree scatter plot
   plot(
     bsn_ideg,
@@ -1836,7 +1839,6 @@ process_ym <- function(
     cex = 0.9,
     col = 2
   )
-  
   dev.off()
   if (sql_server_available()) {
     # Each worker writes its own keys — no contention
@@ -1859,4 +1861,3 @@ process_ym <- function(
 
 plan(orig_plan)
 gc()
-

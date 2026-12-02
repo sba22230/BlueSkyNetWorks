@@ -517,7 +517,7 @@ cat(
 )
 
 layout_types <- c(
-  "drl_fast"#,
+  "drl_fast" #,
   #,"drl"
   #,"fr"
   #"graphopt",
@@ -768,19 +768,19 @@ results <- rxExec(
   g = g,
   pal = pal,
   ds_Graphs = ds_Graphs,
-  save_graph_svg = save_graph_svg,
-  save_network_svg = save_network_svg,
-  plot_word_comparison_date = plot_word_comparison_date,
+  # save_graph_svg = save_graph_svg,
+  # save_network_svg = save_network_svg,
+  # plot_word_comparison_date = plot_word_comparison_date,
   sql_server_available = sql_server_available,
-  render_word_comparison_date = render_word_comparison_date,
+  #render_word_comparison_date = render_word_comparison_date,
 
   execObjects = c(
-    "save_graph_svg",
-    "save_network_svg",
-    "plot_word_comparison_date",
+    # "save_graph_svg",
+    # "save_network_svg",
+    # "plot_word_comparison_date",
     "sql_server_available",
-    "render_word_comparison_date",
-    "subgraph_from_edges",
+    # "render_word_comparison_date",
+    # "subgraph_from_edges",
 
     "ds_Graphs"
   ),
