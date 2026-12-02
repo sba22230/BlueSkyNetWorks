@@ -79,9 +79,10 @@ res_all <- rxExec(
   execObjects = c("connStr", "layout_exec", "project_path")
 )
 
-if(sql_server_available()){
-# Load the res_all object to SQL
-rxWriteObject(ds_Graphs, "Res All", res_all, overwrite = TRUE)}
+if (sql_server_available()) {
+  # Load the res_all object to SQL
+  rxWriteObject(ds_Graphs, "Res All", res_all, overwrite = TRUE)
+}
 
 # assemble nested list: community_layouts[[i]] = list(id, graph, layouts = named list(layout -> coord_matrix))
 community_layouts <- vector("list", n_comm)
@@ -164,12 +165,17 @@ plot_community_svg <- function(entry, pal, save_graph_svg) {
 
 # Plot all communities in parallel — one SVG per community
 rxExec(
-  FUN = plot_community_svg, # change this function to plot one graph, sentiment, word plot, and degree 
+  FUN = process_Community,
   entry = rxElemArg(community_layouts),
-  pal = pal,
-  save_graph_svg = save_graph_svg,
-  packagesToLoad = c("igraph", "viridis")
+  colour_selection = pal
 )
+# rxExec(
+#   FUN = plot_community_svg, # change this function to plot one graph, sentiment, word plot, and degree
+#   entry = rxElemArg(community_layouts),
+#   pal = pal,
+#   save_graph_svg = save_graph_svg,
+#   packagesToLoad = c("igraph", "viridis")
+# )
 if (sql_server_available()) {
   # Write the Community Layouts to SQL (sequential — shared resource)
   rxWriteObject(
@@ -260,7 +266,7 @@ community_stats <- vis_nodes |>
     avg_internal_degree = mean(in_degree + out_degree, na.rm = TRUE),
     avg_pagerank = mean(pagerank, na.rm = TRUE),
     avg_authority = mean(authority_score, na.rm = TRUE),
-    
+
     .groups = "drop"
   ) |>
   arrange(desc(community_size))
@@ -269,5 +275,3 @@ cat(sprintf(" Community analysis complete:\n"))
 datatable(community_stats)
 
 cat("Interactive visualization ready with precomputed layout.\n")
-
-

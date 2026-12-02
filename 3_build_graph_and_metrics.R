@@ -589,13 +589,13 @@ for (i in seq_len(n_comm)) {
     next
   }
 
-  vsize <- if (!is.null(V(subg)$pagerank)) {
-    V(subg)$pagerank + 1
+  vsize <- if (!is.null(V(subg)$influence_score)) {
+    V(subg)$influence_score + 1
   } else {
     rep(6, vcount(subg))
   }
-  vcol <- if (!is.null(V(subg)$kcore)) {
-    pal[as.integer(V(subg)$kcore) + 1]
+  vcol <- if (!is.null(V(subg)$community)) {
+    pal[as.integer(V(subg)$community) + 1]
   } else {
     "steelblue"
   }

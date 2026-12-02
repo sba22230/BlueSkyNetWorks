@@ -10,7 +10,7 @@ if (!exists("num_posts") || is.null(num_posts)) {
   num_posts <- 1000
 }
 g <- get_graph_data(num_posts)
-# break into one component graph 
+# break into one component graph
 ig_comp <- igraph::components(g) # Connected components
 g1_v <- ig_comp$membership == 1
 g1 <- igraph::induced_subgraph(g, g1_v)
@@ -57,7 +57,11 @@ vis_edges <- edges |>
 # add arrow pointing to the reposter node
 
 # Build igraph object from edges
-vis_g <- igraph::graph_from_data_frame(vis_edges, vertices = vis_nodes, directed = TRUE)
+vis_g <- igraph::graph_from_data_frame(
+  vis_edges,
+  vertices = vis_nodes,
+  directed = TRUE
+)
 
 # Compute degree for each node # TBD: use the precomputed degree from SQL if available
 deg <- igraph::degree(vis_g, mode = "all")
@@ -74,13 +78,13 @@ sorted_ids <- vis_nodes |>
 cat("\n===  Step 4b: Load precomputed 'nicely' layout coordinates from SQL ===")
 # --- Load precomputed 'nicely' layout coordinates from SQL ---
 if (sql_server_available()) {
-res_g <- tryCatch(
-  rxReadObject(ds_Graphs, "layout_exec_results"),
-  error = function(e) {
-    warning("Could not read layout_exec_results from SQL: ", e$message)
-    NULL
-  }
-)
+  res_g <- tryCatch(
+    rxReadObject(ds_Graphs, "layout_exec_results"),
+    error = function(e) {
+      warning("Could not read layout_exec_results from SQL: ", e$message)
+      NULL
+    }
+  )
 }
 
 if (is.null(res_g) || length(res_g) == 0) {
@@ -125,7 +129,10 @@ scaled_z <- min_coord_range +
     (max(vis_nodes$reposts_made) - min(vis_nodes$reposts_made))) *
     (max_coord_range - min_coord_range)
 vis_nodes$z <- scaled_z
-top_nodes <- vis_nodes |> dplyr::arrange(dplyr::desc(degree)) |> dplyr::slice(1:50) |> dplyr::pull(id)
+top_nodes <- vis_nodes |>
+  dplyr::arrange(dplyr::desc(degree)) |>
+  dplyr::slice(1:50) |>
+  dplyr::pull(id)
 vis_nodes$label <- ifelse(vis_nodes$id %in% top_nodes, vis_nodes$label, NA)
 plan(orig_plan)
 # Community detection -- now done in SQL code
@@ -783,6 +790,5 @@ tobermvd <- c(
 )
 rm(list = tobermvd)
 gc()
-
 
 # End of script
