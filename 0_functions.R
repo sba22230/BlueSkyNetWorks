@@ -1457,39 +1457,6 @@ process_ym <- function(
   ) |>
     merge(nodes[, c("name", "community")], by = "name", all.x = TRUE)
   
-  # Tokenise, clean, and remove stop words.
-  # Returns one row per (document, word) with community membership preserved.
-  build_tidy_posts <- function(df) {
-    # "ireland" / "irish" are corpus-wide ubiquitous (this is an Irish Bluesky
-    # community) and are not discriminative for LDA; treat them like stop words.
-    custom_stops <- tibble::tibble(
-      word = c(
-        "speirgorm",
-        "spéirgorm",
-        "speirghorm",
-        "spéirghorm",
-        "ireland",
-        "irish"
-      )
-    )
-    
-    df |>
-      dplyr::filter(!stringr::str_detect(text, "^RT")) |>
-      dplyr::mutate(
-        text = stringr::str_to_lower(text),
-        text = stringr::str_replace_all(text, "https?://\\S+|www\\.\\S+", " "),
-        text = stringr::str_replace_all(text, "[#@]", " "),
-        text = stringr::str_replace_all(text, "&amp;|&lt;|&gt;", " ")
-      ) |>
-      tidytext::unnest_tokens(word, text, token = "words") |>
-      dplyr::filter(
-        !word %in% stop_words$word,
-        !word %in% stringr::str_remove_all(stop_words$word, "'"),
-        !word %in% custom_stops$word,
-        nchar(word) > 1
-      ) |>
-      dplyr::mutate(document = as.integer(document))
-  }
   
   tidy_posts <- build_tidy_posts(posts)
   
@@ -1768,44 +1735,7 @@ process_Community <- function(
       )
     }
     
-    build_tidy_posts <- function(df) {
-      custom_stops <- c(
-        "speirgorm",
-        "spéirgorm",
-        "speirghorm",
-        "spéirghorm",
-        "ireland",
-        "irish"
-      )
-      
-      df |>
-        dplyr::mutate(
-          text = ifelse(is.na(text), "", text),
-          text = stringr::str_to_lower(text),
-          text = stringr::str_replace_all(
-            text,
-            "https?://\\S+|www\\.\\S+",
-            " "
-          ),
-          text = stringr::str_replace_all(text, "[#@]", " "),
-          text = stringr::str_replace_all(
-            text,
-            "&amp;|&lt;|&gt;",
-            " "
-          )
-        ) |>
-        dplyr::filter(!stringr::str_detect(text, "^RT")) |>
-        tidytext::unnest_tokens(word, text, token = "words") |>
-        dplyr::filter(
-          !word %in% tidytext::stop_words$word,
-          !word %in% stringr::str_remove_all(tidytext::stop_words$word, "'"),
-          !word %in% custom_stops,
-          nchar(word) > 1
-        ) |>
-        dplyr::mutate(document = as.integer(document))
-    }
-    
-    tidy_posts <- build_tidy_posts(posts)
+        tidy_posts <- build_tidy_posts(posts)
   }
   
   sentiment_summary <- data.frame(sentiment = character(), n = integer())
@@ -2013,6 +1943,40 @@ process_Community <- function(
 }
 
 #### NLP helpers ####
+# Tokenise, clean, and remove stop words.
+# Returns one row per (document, word) with community membership preserved.
+build_tidy_posts <- function(df) {
+  # "ireland" / "irish" are corpus-wide ubiquitous (this is an Irish Bluesky
+  # community) and are not discriminative for LDA; treat them like stop words.
+  custom_stops <- tibble::tibble(
+    word = c(
+      "speirgorm",
+      "spéirgorm",
+      "speirghorm",
+      "spéirghorm",
+      "ireland",
+      "irish"
+    )
+  )
+  
+  df |>
+    dplyr::filter(!stringr::str_detect(text, "^RT")) |>
+    dplyr::mutate(
+      text = stringr::str_to_lower(text),
+      text = stringr::str_replace_all(text, "https?://\\S+|www\\.\\S+", " "),
+      text = stringr::str_replace_all(text, "[#@]", " "),
+      text = stringr::str_replace_all(text, "&amp;|&lt;|&gt;", " ")
+    ) |>
+    tidytext::unnest_tokens(word, text, token = "words") |>
+    dplyr::filter(
+      !word %in% stop_words$word,
+      !word %in% stringr::str_remove_all(stop_words$word, "'"),
+      !word %in% custom_stops$word,
+      nchar(word) > 1
+    ) |>
+    dplyr::mutate(document = as.integer(document))
+}
+
 plot_word_comparison_date <- function(graph, community_id) {
   replace_reg <- "https?://t.co/[A-Za-z\\d]+|http://[A-Za-z\\d]+|&amp;|&lt;|&gt;|RT|https"
   unnest_reg <- "([^\\p{L}\\d#@']|'(?![\\p{L}\\d#@]))"
