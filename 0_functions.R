@@ -485,8 +485,10 @@ get_thread_df <- function(uri) {
 }
 
 
-# Chunking helper
-chunk_vec <- function(x, size) split(x, ceiling(seq_along(x) / size))
+# Chunking helper #
+
+chunk_vec <- function(x, size) {split(x, ceiling(seq_along(x) / size))}
+
 hydrate_in_batches <- function(posts_df, batch_size = 400, tag = "speirgorm") {
   uris_reposts <- posts_df %>%
     filter(repost_count > 0) %>%
@@ -631,9 +633,9 @@ sql_server_available <- function(
 }
 
 if (v$os != "linux-gnu" && sql_server_available()) {
-  # ---------------------------
+  # --------------------------- #
   # Configuration: SQL Server
-  # ---------------------------
+  # --------------------------- #   
   # Edit these values for your environment
   sql_server <- "localhost" # e.g., "localhost\\SQLEXPRESS" or
   # "sqlserver.domain.com"
@@ -740,9 +742,9 @@ get_graph_data <- function(num_posts) {
   validate_schema(nodes_df, "nodes", "speirgorm_nodes.parquet")
 
   # plan(multisession, workers = wrkrs)  ## to be moved closer to its use
-  # ============================================================================
+  # ========================================================================== #
   # SECTION 1: Create the Graph
-  # ============================================================================
+  # ========================================================================== #
   cat("\n=== Step 3a: Build the initial graph... ===\n")
   # Step 1: Build edge list (who reposted whom)
   # if tthe num_posts is set, then we sample that many posts
@@ -1095,9 +1097,9 @@ layout_exec <- function(
 ) {
   library(igraph)
 
-  #-------------------------------
+  #------------------------------- #
   # 1. Input validation
-  #-------------------------------
+  #------------------------------- #
   if (!is.character(layout_type) || length(layout_type) != 1) {
     stop("layout_type must be a single character string.")
   }
@@ -1127,9 +1129,9 @@ layout_exec <- function(
     set.seed(seed)
   }
 
-  #-------------------------------
+  #------------------------------- #
   # 2. Build graph
-  #-------------------------------
+  #------------------------------- #
   if (inherits(graph, "igraph")) {
     graph_obj <- graph
     nodes_df <- as.data.frame(vertex_attr(graph_obj))
@@ -1157,25 +1159,25 @@ layout_exec <- function(
     stop("Graph has no vertices.")
   }
 
-  #-------------------------------
+  # ------------------------------ #
   # 3. Ensure total_degree for tree layout
-  #-------------------------------
+  # ------------------------------- #
   if (layout_type == "tree" && !"total_degree" %in% names(nodes_df)) {
     nodes_df$total_degree <- degree(graph_obj, mode = "total")
   }
 
-  #-------------------------------
+  # ------------------------------- #
   # 4. Extract weights
-  #-------------------------------
+  # ------------------------------- #
   edge_weights <- if ("weight" %in% edge_attr_names(graph_obj)) {
     E(graph_obj)$weight
   } else {
     NULL
   }
 
-  #-------------------------------
+  # ------------------------------- #
   # 5. Precompute PCA-based coordinates
-  #-------------------------------
+  # ------------------------------- #
   precompute_layout <- function(nodes_df, community_separation) {
     numeric_cols <- c(
       "posts_authored",
@@ -1258,9 +1260,9 @@ layout_exec <- function(
     nodes_df,
     net_size
   )
-  #-------------------------------
+  # ------------------------------- #
   # 6. Compute layout
-  #-------------------------------
+  # ------------------------------- #
   coords <- tryCatch(
     {
       switch(
@@ -1336,9 +1338,9 @@ layout_exec <- function(
     }
   )
 
-  #-------------------------------
+  # ------------------------------- #
   # 7. Prepare output
-  #-------------------------------
+  # ------------------------------- #
   result_df <- as.data.frame(coords)
   colnames(result_df) <- if (ncol(result_df) >= 2) c("x", "y") else "x"
   result_df$name <- V(graph_obj)$name
@@ -1347,6 +1349,667 @@ layout_exec <- function(
   attr(result_df, "net_size") <- net_size
 
   result_df
+}
+plot_top_nodes <- function(
+    g,
+    scores,
+    xy,
+    top_n = 50,
+    title = NULL,
+    filename
+) {
+  top_nodes <- names(sort(scores, decreasing = TRUE))[seq_len(top_n)]
+  
+  save_graph_svg(
+    plot_or_expr = function() {
+      g_top <- induced_subgraph(g, vids = top_nodes)
+      comms <- as.factor(V(g_top)$community)
+      community_cols <- setNames(
+        rainbow(length(levels(comms))),
+        levels(comms)
+      )
+      vertex_cols <- adjustcolor(
+        community_cols[as.character(comms)],
+        alpha.f = 0.6
+      )
+      xy_top <- xy[match(top_nodes, V(g)$name), ]
+      
+      plot.igraph(
+        g_top,
+        layout = xy_top,
+        main = title,
+        vertex.size = 4,
+        vertex.label.cex = 0.25,
+        edge.arrow.size = 0.9,
+        vertex.color = vertex_cols
+      )
+      legend(
+        "topright",
+        legend = names(community_cols),
+        col = community_cols,
+        pch = 16,
+        pt.cex = 1.2,
+        bty = "n",
+        title = "Community"
+      )
+    },
+    filename = filename,
+    folder = project_path("docs", "images")
+  )
+}
+
+# Worker function: processes one year-month slice #
+process_ym <- function(
+    ym,
+    year_month,
+    g,
+    pal,
+    ds_Graphs,
+    # save_graph_svg,
+    # save_network_svg,
+    # plot_word_comparison_date,
+    sql_server_available
+    # ,render_word_comparison_date
+) {
+  library(dplyr)
+  library(stringr)
+  library(tidytext)
+  library(lubridate)
+  library(igraph)
+  library(wordcloud)
+  library(sna)
+  library(network)
+  library(RColorBrewer)
+  library(tidyr)
+  
+  # date preparation - build the sub graphs
+  eids <- which(year_month == ym)
+  if (length(eids) == 0) {
+    return(NULL)
+  }
+  
+  nrc <- get_sentiments("nrc")
+  sub_g <- igraph::subgraph.edges(g, eids, delete.vertices = TRUE)
+  sub_net <- asNetwork(sub_g)
+  bsn_ideg <- sna::degree(sub_net, cmode = "indegree")
+  bsn_odeg <- sna::degree(sub_net, cmode = "outdegree")
+  total_degree <- bsn_ideg + bsn_odeg
+  top_indices <- order(total_degree, decreasing = TRUE)[
+    seq_len(min(20L, length(total_degree)))
+  ]
+  
+  vertex_names <- igraph::V(sub_g)$name
+  if (is.null(vertex_names)) {
+    vertex_names <- as.character(seq_len(igraph::vcount(sub_g)))
+  }
+  vertex_labels <- rep(NA_character_, length(vertex_names))
+  vertex_labels[top_indices] <- vertex_names[top_indices]
+  
+  # Extract edge-level posts and attach community membership from the graph object
+  nodes <- igraph::as_data_frame(sub_g, what = "vertices")
+  edges <- igraph::as_data_frame(sub_g, what = "edges")
+  
+  posts <- data.frame(
+    name = edges$from,
+    text = edges$text,
+    created_at = lubridate::ymd(edges$created_at),
+    document = seq_len(nrow(edges))
+  ) |>
+    merge(nodes[, c("name", "community")], by = "name", all.x = TRUE)
+  
+  # Tokenise, clean, and remove stop words.
+  # Returns one row per (document, word) with community membership preserved.
+  build_tidy_posts <- function(df) {
+    # "ireland" / "irish" are corpus-wide ubiquitous (this is an Irish Bluesky
+    # community) and are not discriminative for LDA; treat them like stop words.
+    custom_stops <- tibble::tibble(
+      word = c(
+        "speirgorm",
+        "spéirgorm",
+        "speirghorm",
+        "spéirghorm",
+        "ireland",
+        "irish"
+      )
+    )
+    
+    df |>
+      dplyr::filter(!stringr::str_detect(text, "^RT")) |>
+      dplyr::mutate(
+        text = stringr::str_to_lower(text),
+        text = stringr::str_replace_all(text, "https?://\\S+|www\\.\\S+", " "),
+        text = stringr::str_replace_all(text, "[#@]", " "),
+        text = stringr::str_replace_all(text, "&amp;|&lt;|&gt;", " ")
+      ) |>
+      tidytext::unnest_tokens(word, text, token = "words") |>
+      dplyr::filter(
+        !word %in% stop_words$word,
+        !word %in% stringr::str_remove_all(stop_words$word, "'"),
+        !word %in% custom_stops$word,
+        nchar(word) > 1
+      ) |>
+      dplyr::mutate(document = as.integer(document))
+  }
+  
+  tidy_posts <- build_tidy_posts(posts)
+  
+  sentiment_analysis <- tidy_posts |>
+    inner_join(nrc, by = "word", relationship = "many-to-many")
+  
+  sentiment_summary <- sentiment_analysis |>
+    count(sentiment, sort = TRUE)
+  
+  counts <- sentiment_summary$n
+  names(counts) <- sentiment_summary$sentiment
+  counts <- counts[order(counts)]
+  global_freq <- tidy_posts |>
+    count(word, sort = TRUE)
+  
+  make_wordcloud_base <- function(freq_df) {
+    wordcloud(
+      words = freq_df$word,
+      freq = freq_df$n,
+      max.words = 200,
+      random.order = FALSE,
+      rot.per = 0.35,
+      colors = RColorBrewer::brewer.pal(8, "Dark2")
+    )
+  }
+  
+  # build a grid layout for the plots: 3 rows, 2 columns
+  grid_matrix <- matrix(c(1, 2, 1, 3, 1, 4), nrow = 3, byrow = TRUE)
+  net_size <- vcount(sub_g)
+  
+  # plot creation
+  cat(
+    "Created subgraph for",
+    ym,
+    "with",
+    net_size,
+    "nodes and",
+    ecount(sub_g),
+    "edges\n"
+  )
+  
+  main_title <- paste0("Sub Graph ", net_size, " nodes\n(", ym, ")")
+  
+  # Precompute vertex aesthetics (bug fix: subg -> sub_g)
+  vsize <- if (!is.null(V(sub_g)$authority_score)) {
+    V(sub_g)$authority_score + 1
+  } else {
+    rep(6, vcount(sub_g))
+  }
+  comms <- as.factor(V(sub_g)$community)
+  community_cols <- setNames(rainbow(length(levels(comms))), levels(comms))
+  
+  vcol <- adjustcolor(community_cols[as.character(comms)], alpha.f = 0.6)
+  
+  out_file <- paste0("images/SubGraph_", ym, ".svg")
+  svg(out_file, width = 20, height = 12)
+  layout(grid_matrix)
+  
+  # Igraph layout
+  if (net_size > 1500) {
+    coords <- layout_with_drl(sub_g, options = list(simmer.attraction = 0))
+  } else if (net_size >= 1000) {
+    coords <- layout_nicely(sub_g, dim = 2)
+  } else {
+    coords <- layout_with_fr(
+      sub_g,
+      dim = 2,
+      niter = list(...)$niter %||% (net_size / 3),
+      start.temp = sqrt(net_size),
+      weights = E(sub_g)$weight %||% rep(1, ecount(sub_g))
+    )
+  }
+  
+  # Plot the subgraph using igraph
+  plot.igraph(
+    sub_g,
+    layout = coords,
+    main = main_title,
+    vertex.size = vsize,
+    vertex.label = vertex_labels,
+    vertex.label.dist = 0.5,
+    vertex.label.degree = -pi / 2,
+    vertex.label.cex = 0.9,
+    edge.arrow.size = 0.3,
+    vertex.color = vcol
+  )
+  
+  # Plot 2 the sentiment barplot
+  barplot(
+    counts,
+    horiz = TRUE,
+    col = grDevices::rainbow(length(counts), alpha = 0.7),
+    border = NA,
+    main = "Sentiment Analysis Using NRC Lexicon",
+    xlab = "Count",
+    las = 1
+  )
+  
+  # Plot 3 the word cloud
+  make_wordcloud_base(global_freq) # row 2 col 2
+  
+  # Plot 4 the degree scatter plot
+  graphics::plot(
+    bsn_ideg,
+    bsn_odeg,
+    type = "n",
+    xlab = "Re-posts received",
+    ylab = "Re-posts made",
+    main = "In/Out Degree (top 20 labeled)"
+  )
+  graphics::points(
+    bsn_ideg,
+    bsn_odeg,
+    pch = 16,
+    cex = 0.7,
+    col = grDevices::adjustcolor("steelblue", alpha.f = 0.35)
+  )
+  graphics::abline(0, 1, lty = 3)
+  graphics::text(
+    bsn_ideg[top_indices],
+    bsn_odeg[top_indices],
+    labels = vertex_names[top_indices],
+    cex = 0.65,
+    pos = 3,
+    offset = 0.35,
+    col = 2
+  )
+  dev.off()
+  if (sql_server_available()) {
+    # Each worker writes its own keys — no contention
+    rxWriteObject(
+      ds_Graphs,
+      paste0("subgraph_igraph_", ym),
+      sub_g,
+      overwrite = TRUE
+    )
+    rxWriteObject(
+      ds_Graphs,
+      paste0("subgraph_statnet_", ym),
+      sub_net,
+      overwrite = TRUE
+    )
+  }
+  list(ym = ym, sub_g = sub_g, sub_net = sub_net)
+}
+
+process_Community <- function(
+    entry,
+    colour_selection
+) {
+  sub_g <- entry$graph
+  layouts <- entry$layouts
+  community_id <- entry$id
+  
+  if (!inherits(sub_g, "igraph")) {
+    stop("sub_g must be an igraph community subgraph.", call. = FALSE)
+  }
+  if (length(colour_selection) == 0) {
+    stop("colour_selection must contain at least one colour.", call. = FALSE)
+  }
+  net_size <- igraph::vcount(sub_g)
+  if (net_size < 1) {
+    stop("The community graph must contain at least one vertex.", call. = FALSE)
+  }
+  
+  if (!is.list(layouts) || length(layouts) == 0) {
+    stop(
+      "No layouts were supplied for community ",
+      community_id,
+      ". Supply a named layout list or named coordinate matrices.",
+      call. = FALSE
+    )
+  }
+  if (is.null(names(layouts)) || any(!nzchar(names(layouts)))) {
+    stop("Community layouts must be a named list.", call. = FALSE)
+  }
+  
+  if (net_size > 2500) {
+    selected_layout_name <- "drl_fast"
+  } else if (net_size >= 1000) {
+    selected_layout_name <- "nicely"
+  } else {
+    selected_layout_name <- "lgl"
+  }
+  
+  coords <- layouts[[selected_layout_name]]
+  if (is.null(coords)) {
+    if (selected_layout_name == "drl") {
+      coords <- igraph::layout_with_drl(
+        sub_g,
+        options = list(simmer.attraction = 0)
+      )
+    } else if (selected_layout_name == "nicely") {
+      coords <- igraph::layout_nicely(sub_g, dim = 2)
+    } else {
+      weights <- igraph::edge_attr(sub_g, "weight")
+      if (is.null(weights)) {
+        weights <- rep(1, igraph::ecount(sub_g))
+      }
+      coords <- igraph::layout_with_fr(
+        sub_g,
+        dim = 2,
+        niter = max(50, floor(net_size / 3)),
+        start.temp = sqrt(net_size),
+        weights = weights
+      )
+    }
+  }
+  
+  coords <- as.matrix(coords)
+  if (!is.numeric(coords)) {
+    stop(
+      "Layout '",
+      selected_layout_name,
+      "' must contain numeric coordinates.",
+      call. = FALSE
+    )
+  }
+  if (nrow(coords) != net_size || ncol(coords) != 2) {
+    stop(
+      "Layout '",
+      selected_layout_name,
+      "' is incompatible with the community graph: expected ",
+      net_size,
+      " rows and 2 columns, but got ",
+      nrow(coords),
+      " rows and ",
+      ncol(coords),
+      " columns.",
+      call. = FALSE
+    )
+  }
+  if (any(!is.finite(coords))) {
+    stop(
+      "Layout '",
+      selected_layout_name,
+      "' must contain only finite coordinates.",
+      call. = FALSE
+    )
+  }
+  
+  bsn_ideg <- igraph::degree(sub_g, mode = "in")
+  bsn_odeg <- igraph::degree(sub_g, mode = "out")
+  vertex_names <- igraph::V(sub_g)$name
+  if (is.null(vertex_names)) {
+    vertex_names <- as.character(seq_len(net_size))
+  }
+  
+  edges <- igraph::as_data_frame(sub_g, what = "edges")
+  if ("text" %in% names(edges)) {
+    edge_text <- as.character(edges$text)
+  } else {
+    edge_text <- rep(NA_character_, nrow(edges))
+  }
+  
+  posts <- data.frame(
+    text = edge_text,
+    document = seq_len(nrow(edges)),
+    stringsAsFactors = FALSE
+  )
+  
+  tidy_posts <- data.frame(word = character(), document = integer())
+  if (
+    nrow(posts) > 0 &&
+    any(nzchar(posts$text), na.rm = TRUE)
+  ) {
+    required_packages <- c("dplyr", "stringr", "tidytext")
+    missing_packages <- required_packages[
+      !vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)
+    ]
+    if (length(missing_packages) > 0) {
+      stop(
+        "Missing package(s) required for community text analysis: ",
+        paste(missing_packages, collapse = ", "),
+        call. = FALSE
+      )
+    }
+    
+    build_tidy_posts <- function(df) {
+      custom_stops <- c(
+        "speirgorm",
+        "spéirgorm",
+        "speirghorm",
+        "spéirghorm",
+        "ireland",
+        "irish"
+      )
+      
+      df |>
+        dplyr::mutate(
+          text = ifelse(is.na(text), "", text),
+          text = stringr::str_to_lower(text),
+          text = stringr::str_replace_all(
+            text,
+            "https?://\\S+|www\\.\\S+",
+            " "
+          ),
+          text = stringr::str_replace_all(text, "[#@]", " "),
+          text = stringr::str_replace_all(
+            text,
+            "&amp;|&lt;|&gt;",
+            " "
+          )
+        ) |>
+        dplyr::filter(!stringr::str_detect(text, "^RT")) |>
+        tidytext::unnest_tokens(word, text, token = "words") |>
+        dplyr::filter(
+          !word %in% tidytext::stop_words$word,
+          !word %in% stringr::str_remove_all(tidytext::stop_words$word, "'"),
+          !word %in% custom_stops,
+          nchar(word) > 1
+        ) |>
+        dplyr::mutate(document = as.integer(document))
+    }
+    
+    tidy_posts <- build_tidy_posts(posts)
+  }
+  
+  sentiment_summary <- data.frame(sentiment = character(), n = integer())
+  if (nrow(tidy_posts) > 0) {
+    nrc <- tidytext::get_sentiments("nrc")
+    sentiment_analysis <- dplyr::inner_join(
+      tidy_posts,
+      nrc,
+      by = "word",
+      relationship = "many-to-many"
+    )
+    if (nrow(sentiment_analysis) > 0) {
+      sentiment_summary <- sentiment_analysis |>
+        dplyr::count(sentiment, sort = TRUE)
+    }
+  }
+  
+  global_freq <- if (nrow(tidy_posts) > 0) {
+    dplyr::count(tidy_posts, word, sort = TRUE)
+  } else {
+    data.frame(word = character(), n = integer())
+  }
+  
+  vsize <- igraph::vertex_attr(sub_g, "authority_score")
+  if (is.null(vsize)) {
+    vsize <- rep(1, net_size)
+  } else {
+    vsize <- as.numeric(vsize) + 1
+  }
+  
+  nodeColour <- igraph::vertex_attr(sub_g, "influence_score")
+  if (is.null(nodeColour)) {
+    vcol <- "steelblue"
+  } else {
+    kcore_index <- as.integer(nodeColour) + 1L
+    kcore_index[is.na(kcore_index)] <- 1L
+    kcore_index <- pmin(
+      pmax(kcore_index, 1L),
+      length(colour_selection)
+    )
+    vcol <- colour_selection[kcore_index]
+  }
+  
+  out_dir <- "images"
+  if (!dir.exists(out_dir)) {
+    dir.create(out_dir, recursive = TRUE)
+  }
+  out_file <- file.path(
+    out_dir,
+    paste0("Community_", community_id, ".svg")
+  )
+  
+  old_par <- grDevices::devAskNewPage(FALSE)
+  device_opened <- FALSE
+  device_num <- NULL
+  on.exit(
+    {
+      if (device_opened && device_num %in% grDevices::dev.list()) {
+        grDevices::dev.off(device_num)
+      }
+      try(suppressWarnings(grDevices::devAskNewPage(old_par)), silent = TRUE)
+    },
+    add = TRUE
+  )
+  
+  grDevices::svg(out_file, width = 20, height = 12)
+  device_opened <- TRUE
+  device_num <- grDevices::dev.cur()
+  
+  grid_matrix <- matrix(c(1, 2, 1, 3, 1, 4), nrow = 3, byrow = TRUE)
+  graphics::layout(grid_matrix)
+  
+  igraph::plot.igraph(
+    sub_g,
+    layout = coords,
+    main = paste0(
+      "Community ",
+      community_id,
+      " (",
+      selected_layout_name,
+      ") size: ",
+      net_size
+    ),
+    vertex.size = vsize,
+    vertex.label.dist = 0.5,
+    vertex.label.degree = -pi / 2,
+    vertex.label.cex = 0.9,
+    edge.arrow.size = 0.3,
+    vertex.color = vcol
+  )
+  
+  if (nrow(sentiment_summary) == 0) {
+    plot.new()
+    plot.window(xlim = c(0, 1), ylim = c(0, 1))
+    graphics::text(
+      0.5,
+      0.55,
+      "No NRC sentiment matches",
+      cex = 1.2
+    )
+    graphics::text(
+      0.5,
+      0.45,
+      "No matched emotion words were found",
+      cex = 0.9
+    )
+    graphics::title(main = "Sentiment Analysis Using NRC Lexicon")
+  } else {
+    counts <- sentiment_summary$n
+    names(counts) <- sentiment_summary$sentiment
+    counts <- counts[order(counts)]
+    graphics::barplot(
+      counts,
+      horiz = TRUE,
+      col = grDevices::rainbow(length(counts), alpha = 0.7),
+      border = NA,
+      main = "Sentiment Analysis Using NRC Lexicon",
+      xlab = "Count",
+      las = 1
+    )
+  }
+  
+  if (nrow(global_freq) == 0) {
+    graphics::plot.new()
+    graphics::plot.window(xlim = c(0, 1), ylim = c(0, 1))
+    graphics::text(
+      0.5,
+      0.55,
+      "No words available",
+      cex = 1.2
+    )
+    graphics::text(
+      0.5,
+      0.45,
+      "The community has no usable post tokens",
+      cex = 0.9
+    )
+    graphics::title(main = "Word Cloud")
+  } else {
+    if (!requireNamespace("wordcloud", quietly = TRUE)) {
+      stop(
+        "Package 'wordcloud' is required to render the word cloud.",
+        call. = FALSE
+      )
+    }
+    if (
+      nrow(global_freq) >= 3 &&
+      !requireNamespace("RColorBrewer", quietly = TRUE)
+    ) {
+      stop(
+        "Package 'RColorBrewer' is required to colour the word cloud.",
+        call. = FALSE
+      )
+    }
+    cloud_colors <- if (nrow(global_freq) >= 3) {
+      RColorBrewer::brewer.pal(min(8, nrow(global_freq)), "Dark2")
+    } else {
+      c("#1B9E77", "#D95F02")
+    }
+    wordcloud::wordcloud(
+      words = global_freq$word,
+      freq = global_freq$n,
+      max.words = 200,
+      random.order = FALSE,
+      rot.per = 0.35,
+      colors = cloud_colors
+    )
+  }
+  
+  total_degree <- bsn_ideg + bsn_odeg
+  top_indices <- order(total_degree, decreasing = TRUE)[
+    seq_len(min(20L, length(total_degree)))
+  ]
+  
+  graphics::plot(
+    bsn_ideg,
+    bsn_odeg,
+    type = "n",
+    xlab = "Re-posts received",
+    ylab = "Re-posts made",
+    main = "In/Out Degree (top 20 labeled)"
+  )
+  graphics::points(
+    bsn_ideg,
+    bsn_odeg,
+    pch = 16,
+    cex = 0.7,
+    col = grDevices::adjustcolor("steelblue", alpha.f = 0.35)
+  )
+  graphics::abline(0, 1, lty = 3)
+  graphics::text(
+    bsn_ideg[top_indices],
+    bsn_odeg[top_indices],
+    labels = vertex_names[top_indices],
+    cex = 0.65,
+    pos = 3,
+    offset = 0.35,
+    col = 2
+  )
+  
+  grDevices::dev.off(device_num)
+  device_opened <- FALSE
+  
+  normalizePath(out_file, winslash = "/", mustWork = TRUE)
 }
 
 #### NLP helpers ####
@@ -1594,667 +2257,6 @@ ViewCommunityContrastedByWords <- function(
     )
 }
 
-plot_top_nodes <- function(
-  g,
-  scores,
-  xy,
-  top_n = 50,
-  title = NULL,
-  filename
-) {
-  top_nodes <- names(sort(scores, decreasing = TRUE))[seq_len(top_n)]
-
-  save_graph_svg(
-    plot_or_expr = function() {
-      g_top <- induced_subgraph(g, vids = top_nodes)
-      comms <- as.factor(V(g_top)$community)
-      community_cols <- setNames(
-        rainbow(length(levels(comms))),
-        levels(comms)
-      )
-      vertex_cols <- adjustcolor(
-        community_cols[as.character(comms)],
-        alpha.f = 0.6
-      )
-      xy_top <- xy[match(top_nodes, V(g)$name), ]
-
-      plot.igraph(
-        g_top,
-        layout = xy_top,
-        main = title,
-        vertex.size = 4,
-        vertex.label.cex = 0.25,
-        edge.arrow.size = 0.9,
-        vertex.color = vertex_cols
-      )
-      legend(
-        "topright",
-        legend = names(community_cols),
-        col = community_cols,
-        pch = 16,
-        pt.cex = 1.2,
-        bty = "n",
-        title = "Community"
-      )
-    },
-    filename = filename,
-    folder = project_path("docs", "images")
-  )
-}
-
-# Worker function: processes one year-month slice
-process_ym <- function(
-  ym,
-  year_month,
-  g,
-  pal,
-  ds_Graphs,
-  # save_graph_svg,
-  # save_network_svg,
-  # plot_word_comparison_date,
-  sql_server_available
-  # ,render_word_comparison_date
-) {
-  library(dplyr)
-  library(stringr)
-  library(tidytext)
-  library(lubridate)
-  library(igraph)
-  library(wordcloud)
-  library(sna)
-  library(network)
-  library(RColorBrewer)
-  library(tidyr)
-
-  # date preparation - build the sub graphs
-  eids <- which(year_month == ym)
-  if (length(eids) == 0) {
-    return(NULL)
-  }
-
-  nrc <- get_sentiments("nrc")
-  sub_g <- igraph::subgraph.edges(g, eids, delete.vertices = TRUE)
-  sub_net <- asNetwork(sub_g)
-  bsn_ideg <- sna::degree(sub_net, cmode = "indegree")
-  bsn_odeg <- sna::degree(sub_net, cmode = "outdegree")
-  total_degree <- bsn_ideg + bsn_odeg
-  top_indices <- order(total_degree, decreasing = TRUE)[
-    seq_len(min(20L, length(total_degree)))
-  ]
-
-  vertex_names <- igraph::V(sub_g)$name
-  if (is.null(vertex_names)) {
-    vertex_names <- as.character(seq_len(igraph::vcount(sub_g)))
-  }
-  vertex_labels <- rep(NA_character_, length(vertex_names))
-  vertex_labels[top_indices] <- vertex_names[top_indices]
-
-  # Extract edge-level posts and attach community membership from the graph object
-  nodes <- igraph::as_data_frame(sub_g, what = "vertices")
-  edges <- igraph::as_data_frame(sub_g, what = "edges")
-
-  posts <- data.frame(
-    name = edges$from,
-    text = edges$text,
-    created_at = lubridate::ymd(edges$created_at),
-    document = seq_len(nrow(edges))
-  ) |>
-    merge(nodes[, c("name", "community")], by = "name", all.x = TRUE)
-
-  # Tokenise, clean, and remove stop words.
-  # Returns one row per (document, word) with community membership preserved.
-  build_tidy_posts <- function(df) {
-    # "ireland" / "irish" are corpus-wide ubiquitous (this is an Irish Bluesky
-    # community) and are not discriminative for LDA; treat them like stop words.
-    custom_stops <- tibble::tibble(
-      word = c(
-        "speirgorm",
-        "spéirgorm",
-        "speirghorm",
-        "spéirghorm",
-        "ireland",
-        "irish"
-      )
-    )
-
-    df |>
-      dplyr::filter(!stringr::str_detect(text, "^RT")) |>
-      dplyr::mutate(
-        text = stringr::str_to_lower(text),
-        text = stringr::str_replace_all(text, "https?://\\S+|www\\.\\S+", " "),
-        text = stringr::str_replace_all(text, "[#@]", " "),
-        text = stringr::str_replace_all(text, "&amp;|&lt;|&gt;", " ")
-      ) |>
-      tidytext::unnest_tokens(word, text, token = "words") |>
-      dplyr::filter(
-        !word %in% stop_words$word,
-        !word %in% stringr::str_remove_all(stop_words$word, "'"),
-        !word %in% custom_stops$word,
-        nchar(word) > 1
-      ) |>
-      dplyr::mutate(document = as.integer(document))
-  }
-
-  tidy_posts <- build_tidy_posts(posts)
-
-  sentiment_analysis <- tidy_posts |>
-    inner_join(nrc, by = "word", relationship = "many-to-many")
-
-  sentiment_summary <- sentiment_analysis |>
-    count(sentiment, sort = TRUE)
-
-  counts <- sentiment_summary$n
-  names(counts) <- sentiment_summary$sentiment
-  counts <- counts[order(counts)]
-  global_freq <- tidy_posts |>
-    count(word, sort = TRUE)
-
-  make_wordcloud_base <- function(freq_df) {
-    wordcloud(
-      words = freq_df$word,
-      freq = freq_df$n,
-      max.words = 200,
-      random.order = FALSE,
-      rot.per = 0.35,
-      colors = RColorBrewer::brewer.pal(8, "Dark2")
-    )
-  }
-
-  # build a grid layout for the plots: 3 rows, 2 columns
-  grid_matrix <- matrix(c(1, 2, 1, 3, 1, 4), nrow = 3, byrow = TRUE)
-  net_size <- vcount(sub_g)
-
-  # plot creation
-  cat(
-    "Created subgraph for",
-    ym,
-    "with",
-    net_size,
-    "nodes and",
-    ecount(sub_g),
-    "edges\n"
-  )
-
-  main_title <- paste0("Sub Graph ", net_size, " nodes\n(", ym, ")")
-
-  # Precompute vertex aesthetics (bug fix: subg -> sub_g)
-  vsize <- if (!is.null(V(sub_g)$authority_score)) {
-    V(sub_g)$authority_score + 1
-  } else {
-    rep(6, vcount(sub_g))
-  }
-  comms <- as.factor(V(sub_g)$community)
-  community_cols <- setNames(rainbow(length(levels(comms))), levels(comms))
-
-  vcol <- adjustcolor(community_cols[as.character(comms)], alpha.f = 0.6)
-
-  out_file <- paste0("images/SubGraph_", ym, ".svg")
-  svg(out_file, width = 20, height = 12)
-  layout(grid_matrix)
-
-  # Igraph layout
-  if (net_size > 1500) {
-    coords <- layout_with_drl(sub_g, options = list(simmer.attraction = 0))
-  } else if (net_size >= 1000) {
-    coords <- layout_nicely(sub_g, dim = 2)
-  } else {
-    coords <- layout_with_fr(
-      sub_g,
-      dim = 2,
-      niter = list(...)$niter %||% (net_size / 3),
-      start.temp = sqrt(net_size),
-      weights = E(sub_g)$weight %||% rep(1, ecount(sub_g))
-    )
-  }
-
-  # Plot the subgraph using igraph
-  plot.igraph(
-    sub_g,
-    layout = coords,
-    main = main_title,
-    vertex.size = vsize,
-    vertex.label = vertex_labels,
-    vertex.label.dist = 0.5,
-    vertex.label.degree = -pi / 2,
-    vertex.label.cex = 0.9,
-    edge.arrow.size = 0.3,
-    vertex.color = vcol
-  )
-
-  # Plot 2 the sentiment barplot
-  barplot(
-    counts,
-    horiz = TRUE,
-    col = grDevices::rainbow(length(counts), alpha = 0.7),
-    border = NA,
-    main = "Sentiment Analysis Using NRC Lexicon",
-    xlab = "Count",
-    las = 1
-  )
-
-  # Plot 3 the word cloud
-  make_wordcloud_base(global_freq) # row 2 col 2
-
-  # Plot 4 the degree scatter plot
-  graphics::plot(
-    bsn_ideg,
-    bsn_odeg,
-    type = "n",
-    xlab = "Re-posts received",
-    ylab = "Re-posts made",
-    main = "In/Out Degree (top 20 labeled)"
-  )
-  graphics::points(
-    bsn_ideg,
-    bsn_odeg,
-    pch = 16,
-    cex = 0.7,
-    col = grDevices::adjustcolor("steelblue", alpha.f = 0.35)
-  )
-  graphics::abline(0, 1, lty = 3)
-  graphics::text(
-    bsn_ideg[top_indices],
-    bsn_odeg[top_indices],
-    labels = vertex_names[top_indices],
-    cex = 0.65,
-    pos = 3,
-    offset = 0.35,
-    col = 2
-  )
-  dev.off()
-  if (sql_server_available()) {
-    # Each worker writes its own keys — no contention
-    rxWriteObject(
-      ds_Graphs,
-      paste0("subgraph_igraph_", ym),
-      sub_g,
-      overwrite = TRUE
-    )
-    rxWriteObject(
-      ds_Graphs,
-      paste0("subgraph_statnet_", ym),
-      sub_net,
-      overwrite = TRUE
-    )
-  }
-  list(ym = ym, sub_g = sub_g, sub_net = sub_net)
-}
-
-process_Community <- function(
-  entry,
-  colour_selection
-) {
-  sub_g <- entry$graph
-  layouts <- entry$layouts
-  community_id <- entry$id
-
-  if (!inherits(sub_g, "igraph")) {
-    stop("sub_g must be an igraph community subgraph.", call. = FALSE)
-  }
-  if (length(colour_selection) == 0) {
-    stop("colour_selection must contain at least one colour.", call. = FALSE)
-  }
-  net_size <- igraph::vcount(sub_g)
-  if (net_size < 1) {
-    stop("The community graph must contain at least one vertex.", call. = FALSE)
-  }
-
-  if (!is.list(layouts) || length(layouts) == 0) {
-    stop(
-      "No layouts were supplied for community ",
-      community_id,
-      ". Supply a named layout list or named coordinate matrices.",
-      call. = FALSE
-    )
-  }
-  if (is.null(names(layouts)) || any(!nzchar(names(layouts)))) {
-    stop("Community layouts must be a named list.", call. = FALSE)
-  }
-
-  if (net_size > 2500) {
-    selected_layout_name <- "drl_fast"
-  } else if (net_size >= 1000) {
-    selected_layout_name <- "nicely"
-  } else {
-    selected_layout_name <- "lgl"
-  }
-
-  coords <- layouts[[selected_layout_name]]
-  if (is.null(coords)) {
-    if (selected_layout_name == "drl") {
-      coords <- igraph::layout_with_drl(
-        sub_g,
-        options = list(simmer.attraction = 0)
-      )
-    } else if (selected_layout_name == "nicely") {
-      coords <- igraph::layout_nicely(sub_g, dim = 2)
-    } else {
-      weights <- igraph::edge_attr(sub_g, "weight")
-      if (is.null(weights)) {
-        weights <- rep(1, igraph::ecount(sub_g))
-      }
-      coords <- igraph::layout_with_fr(
-        sub_g,
-        dim = 2,
-        niter = max(50, floor(net_size / 3)),
-        start.temp = sqrt(net_size),
-        weights = weights
-      )
-    }
-  }
-
-  coords <- as.matrix(coords)
-  if (!is.numeric(coords)) {
-    stop(
-      "Layout '",
-      selected_layout_name,
-      "' must contain numeric coordinates.",
-      call. = FALSE
-    )
-  }
-  if (nrow(coords) != net_size || ncol(coords) != 2) {
-    stop(
-      "Layout '",
-      selected_layout_name,
-      "' is incompatible with the community graph: expected ",
-      net_size,
-      " rows and 2 columns, but got ",
-      nrow(coords),
-      " rows and ",
-      ncol(coords),
-      " columns.",
-      call. = FALSE
-    )
-  }
-  if (any(!is.finite(coords))) {
-    stop(
-      "Layout '",
-      selected_layout_name,
-      "' must contain only finite coordinates.",
-      call. = FALSE
-    )
-  }
-
-  bsn_ideg <- igraph::degree(sub_g, mode = "in")
-  bsn_odeg <- igraph::degree(sub_g, mode = "out")
-  vertex_names <- igraph::V(sub_g)$name
-  if (is.null(vertex_names)) {
-    vertex_names <- as.character(seq_len(net_size))
-  }
-
-  edges <- igraph::as_data_frame(sub_g, what = "edges")
-  if ("text" %in% names(edges)) {
-    edge_text <- as.character(edges$text)
-  } else {
-    edge_text <- rep(NA_character_, nrow(edges))
-  }
-
-  posts <- data.frame(
-    text = edge_text,
-    document = seq_len(nrow(edges)),
-    stringsAsFactors = FALSE
-  )
-
-  tidy_posts <- data.frame(word = character(), document = integer())
-  if (
-    nrow(posts) > 0 &&
-      any(nzchar(posts$text), na.rm = TRUE)
-  ) {
-    required_packages <- c("dplyr", "stringr", "tidytext")
-    missing_packages <- required_packages[
-      !vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)
-    ]
-    if (length(missing_packages) > 0) {
-      stop(
-        "Missing package(s) required for community text analysis: ",
-        paste(missing_packages, collapse = ", "),
-        call. = FALSE
-      )
-    }
-
-    build_tidy_posts <- function(df) {
-      custom_stops <- c(
-        "speirgorm",
-        "spéirgorm",
-        "speirghorm",
-        "spéirghorm",
-        "ireland",
-        "irish"
-      )
-
-      df |>
-        dplyr::mutate(
-          text = ifelse(is.na(text), "", text),
-          text = stringr::str_to_lower(text),
-          text = stringr::str_replace_all(
-            text,
-            "https?://\\S+|www\\.\\S+",
-            " "
-          ),
-          text = stringr::str_replace_all(text, "[#@]", " "),
-          text = stringr::str_replace_all(
-            text,
-            "&amp;|&lt;|&gt;",
-            " "
-          )
-        ) |>
-        dplyr::filter(!stringr::str_detect(text, "^RT")) |>
-        tidytext::unnest_tokens(word, text, token = "words") |>
-        dplyr::filter(
-          !word %in% tidytext::stop_words$word,
-          !word %in% stringr::str_remove_all(tidytext::stop_words$word, "'"),
-          !word %in% custom_stops,
-          nchar(word) > 1
-        ) |>
-        dplyr::mutate(document = as.integer(document))
-    }
-
-    tidy_posts <- build_tidy_posts(posts)
-  }
-
-  sentiment_summary <- data.frame(sentiment = character(), n = integer())
-  if (nrow(tidy_posts) > 0) {
-    nrc <- tidytext::get_sentiments("nrc")
-    sentiment_analysis <- dplyr::inner_join(
-      tidy_posts,
-      nrc,
-      by = "word",
-      relationship = "many-to-many"
-    )
-    if (nrow(sentiment_analysis) > 0) {
-      sentiment_summary <- sentiment_analysis |>
-        dplyr::count(sentiment, sort = TRUE)
-    }
-  }
-
-  global_freq <- if (nrow(tidy_posts) > 0) {
-    dplyr::count(tidy_posts, word, sort = TRUE)
-  } else {
-    data.frame(word = character(), n = integer())
-  }
-
-  vsize <- igraph::vertex_attr(sub_g, "authority_score")
-  if (is.null(vsize)) {
-    vsize <- rep(1, net_size)
-  } else {
-    vsize <- as.numeric(vsize) + 1
-  }
-
-  nodeColour <- igraph::vertex_attr(sub_g, "influence_score")
-  if (is.null(nodeColour)) {
-    vcol <- "steelblue"
-  } else {
-    kcore_index <- as.integer(nodeColour) + 1L
-    kcore_index[is.na(kcore_index)] <- 1L
-    kcore_index <- pmin(
-      pmax(kcore_index, 1L),
-      length(colour_selection)
-    )
-    vcol <- colour_selection[kcore_index]
-  }
-
-  out_dir <- "images"
-  if (!dir.exists(out_dir)) {
-    dir.create(out_dir, recursive = TRUE)
-  }
-  out_file <- file.path(
-    out_dir,
-    paste0("Community_", community_id, ".svg")
-  )
-
-  old_par <- grDevices::devAskNewPage(FALSE)
-  device_opened <- FALSE
-  device_num <- NULL
-  on.exit(
-    {
-      if (device_opened && device_num %in% grDevices::dev.list()) {
-        grDevices::dev.off(device_num)
-      }
-      try(suppressWarnings(grDevices::devAskNewPage(old_par)), silent = TRUE)
-    },
-    add = TRUE
-  )
-
-  grDevices::svg(out_file, width = 20, height = 12)
-  device_opened <- TRUE
-  device_num <- grDevices::dev.cur()
-
-  grid_matrix <- matrix(c(1, 2, 1, 3, 1, 4), nrow = 3, byrow = TRUE)
-  graphics::layout(grid_matrix)
-
-  igraph::plot.igraph(
-    sub_g,
-    layout = coords,
-    main = paste0(
-      "Community ",
-      community_id,
-      " (",
-      selected_layout_name,
-      ") size: ",
-      net_size
-    ),
-    vertex.size = vsize,
-    vertex.label.dist = 0.5,
-    vertex.label.degree = -pi / 2,
-    vertex.label.cex = 0.9,
-    edge.arrow.size = 0.3,
-    vertex.color = vcol
-  )
-
-  if (nrow(sentiment_summary) == 0) {
-    plot.new()
-    plot.window(xlim = c(0, 1), ylim = c(0, 1))
-    graphics::text(
-      0.5,
-      0.55,
-      "No NRC sentiment matches",
-      cex = 1.2
-    )
-    graphics::text(
-      0.5,
-      0.45,
-      "No matched emotion words were found",
-      cex = 0.9
-    )
-    graphics::title(main = "Sentiment Analysis Using NRC Lexicon")
-  } else {
-    counts <- sentiment_summary$n
-    names(counts) <- sentiment_summary$sentiment
-    counts <- counts[order(counts)]
-    graphics::barplot(
-      counts,
-      horiz = TRUE,
-      col = grDevices::rainbow(length(counts), alpha = 0.7),
-      border = NA,
-      main = "Sentiment Analysis Using NRC Lexicon",
-      xlab = "Count",
-      las = 1
-    )
-  }
-
-  if (nrow(global_freq) == 0) {
-    graphics::plot.new()
-    graphics::plot.window(xlim = c(0, 1), ylim = c(0, 1))
-    graphics::text(
-      0.5,
-      0.55,
-      "No words available",
-      cex = 1.2
-    )
-    graphics::text(
-      0.5,
-      0.45,
-      "The community has no usable post tokens",
-      cex = 0.9
-    )
-    graphics::title(main = "Word Cloud")
-  } else {
-    if (!requireNamespace("wordcloud", quietly = TRUE)) {
-      stop(
-        "Package 'wordcloud' is required to render the word cloud.",
-        call. = FALSE
-      )
-    }
-    if (
-      nrow(global_freq) >= 3 &&
-        !requireNamespace("RColorBrewer", quietly = TRUE)
-    ) {
-      stop(
-        "Package 'RColorBrewer' is required to colour the word cloud.",
-        call. = FALSE
-      )
-    }
-    cloud_colors <- if (nrow(global_freq) >= 3) {
-      RColorBrewer::brewer.pal(min(8, nrow(global_freq)), "Dark2")
-    } else {
-      c("#1B9E77", "#D95F02")
-    }
-    wordcloud::wordcloud(
-      words = global_freq$word,
-      freq = global_freq$n,
-      max.words = 200,
-      random.order = FALSE,
-      rot.per = 0.35,
-      colors = cloud_colors
-    )
-  }
-
-  total_degree <- bsn_ideg + bsn_odeg
-  top_indices <- order(total_degree, decreasing = TRUE)[
-    seq_len(min(20L, length(total_degree)))
-  ]
-
-  graphics::plot(
-    bsn_ideg,
-    bsn_odeg,
-    type = "n",
-    xlab = "Re-posts received",
-    ylab = "Re-posts made",
-    main = "In/Out Degree (top 20 labeled)"
-  )
-  graphics::points(
-    bsn_ideg,
-    bsn_odeg,
-    pch = 16,
-    cex = 0.7,
-    col = grDevices::adjustcolor("steelblue", alpha.f = 0.35)
-  )
-  graphics::abline(0, 1, lty = 3)
-  graphics::text(
-    bsn_ideg[top_indices],
-    bsn_odeg[top_indices],
-    labels = vertex_names[top_indices],
-    cex = 0.65,
-    pos = 3,
-    offset = 0.35,
-    col = 2
-  )
-
-  grDevices::dev.off(device_num)
-  device_opened <- FALSE
-
-  normalizePath(out_file, winslash = "/", mustWork = TRUE)
-}
 
 
 plan(orig_plan)
