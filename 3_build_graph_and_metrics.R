@@ -476,7 +476,8 @@ nodes_with_metrics <- nodes_df |>
 cat(
   "\n=== Step 3o: Node-level metrics compiled into 'nodes_with_metrics' tibble ===\n"
 )
-cat(sprintf("Rows: %d nodes | Cols: %d features\n",
+cat(sprintf(
+  "Rows: %d nodes | Cols: %d features\n",
   nrow(nodes_with_metrics),
   ncol(nodes_with_metrics)
 ))
@@ -793,6 +794,8 @@ results <- rxExec(
     # "render_word_comparison_date",
     # "subgraph_from_edges",
 
+    "build_tidy_posts",
+    "vertexColours",
     "ds_Graphs"
   ),
 
@@ -839,6 +842,7 @@ if (sql_server_available()) {
     overwrite = TRUE
   )
 }
+#### Step 3r: Create a video of the subgraphs over time ####
 # 1. Load SVGs
 svg_files <- list.files(
   path = "images",

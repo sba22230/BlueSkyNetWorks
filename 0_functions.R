@@ -1546,7 +1546,7 @@ process_ym <- function(
   #community_cols <- setNames(rainbow(length(levels(comms))), levels(comms))
   
   #vcol <- adjustcolor(community_cols[as.character(comms)], alpha.f = 0.6)
-  vcol <- vertex_colours
+  vcol <- vertexColours(sub_g)
   out_file <- paste0("images/SubGraph_", ym, ".svg")
   svg(out_file, width = 20, height = 12)
   layout(grid_matrix)
@@ -1557,12 +1557,16 @@ process_ym <- function(
   } else if (net_size >= 1000) {
     coords <- layout_nicely(sub_g, dim = 2)
   } else {
+    edge_weights <- E(sub_g)$weight
+    if (is.null(edge_weights)) {
+      edge_weights <- rep(1, ecount(sub_g))
+    }
     coords <- layout_with_fr(
       sub_g,
       dim = 2,
-      niter = list(...)$niter %||% (net_size / 3),
+      niter = max(50, floor(net_size / 3)),
       start.temp = sqrt(net_size),
-      weights = E(sub_g)$weight %||% rep(1, ecount(sub_g))
+      weights = edge_weights
     )
   }
   
