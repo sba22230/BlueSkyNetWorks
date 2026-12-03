@@ -1,5 +1,7 @@
-# Rewritten to load network data into SQL Server (BlueSkyNet) and run calculations on the server
-# Requires: RevoScaleR, DBI/odbc (optional for direct checks), igraph/ggraph for local plotting
+# Rewritten to load network data into SQL Server (BlueSkyNet)
+# and run calculations on the server
+# Requires: RevoScaleR, DBI/odbc (optional for direct checks),
+# igraph/ggraph for local plotting
 
 source(here::here("0_functions.R"))
 
@@ -12,9 +14,9 @@ preflight_pipeline(
   check_sql = TRUE
 )
 
-# ---------------------------
-# Step 0: Read raw data Parquet files locally
-# ---------------------------
+# --------------------------- # #
+#### Step 2: Read raw data Parquet files locally ####
+# --------------------------- # #
 posts_local <- read_parquet(
   project_path("data", "speirgorm_posts.parquet"),
   stringsAsFactors = FALSE
@@ -26,10 +28,11 @@ reposts_local <- arrow::read_parquet(
 )
 validate_schema(posts_local, "posts", "posts_local")
 validate_schema(reposts_local, "reposts", "reposts_local")
-cat("\n=== Step 2a: Read Parquet files locally ===\n")
-# ---------------------------
-# Step 1: Write raw data to SQL Server
-# ---------------------------
+# --------------------------- # #
+#### Step 2a: Write raw data to SQL Server ####
+# --------------------------- # #
+cat("\n=== Step 2a: Write raw data to SQL Server ===\n")
+
 # Write posts -> table: posts_raw
 posts_sql <- rx_sql_table("posts_raw")
 rxDataStep(inData = posts_local, outFile = posts_sql, overwrite = TRUE)
@@ -52,14 +55,16 @@ posts_df <- rxImport(post_src)
 
 # save the network data frame for possible later use
 write_parquet(posts_df, project_path("data", "speirgorm_network.parquet"))
-cat("\n=== Step 2b: Write raw CSVs to SQL Server ===\n")
-# ---------------------------
-# Step 2: Create deduplicated edges table on server
+
+# --------------------------- # #
+#### Step 2b: Create deduplicated edges table on server ####
 #   edges columns: from, to, repost_uri, created_at
 #   - from = handle (who reposted)
 #   - to   = author_handle of the original post (we will join posts_
 # raw to get author_handle)
-# ---------------------------
+# --------------------------- # #
+cat("\n=== Step 2b: Write raw CSVs to SQL Server ===\n")
+
 create_edges_sql <- "--Drop existing edge table if it exists
 IF OBJECT_ID('dbo.Reposted', 'U') IS NOT NULL
 BEGIN
@@ -141,6 +146,7 @@ END;"
 dbExecute(odbc_con, create_nodes_sql)
 dbExecute(odbc_con, "TRUNCATE TABLE dbo.Person;")
 
+#### Step 2c: populate the Nodes and Edges tables ####
 cat("\n=== Step 2c: populate the Nodes and Edges tables ===\n")
 
 populate_person_sql <- "INSERT INTO dbo.Person (
@@ -186,10 +192,10 @@ FROM (
 GROUP BY handle;"
 dbExecute(odbc_con, populate_person_sql)
 
-# ---------------------------
-# Step 3: Populate Reposted edge table
+# --------------------------- #
+#### Step 2d: Populate Reposted edge table ####
 # - Insert edges by resolving $node_id for from/to using Person.name
-# ---------------------------
+# --------------------------- #
 
 cat("\n=== Step 2d: Populate Reposted edge table ===\n")
 
@@ -247,9 +253,9 @@ WHERE r.RepostedBy IS NOT NULL
 "
 dbExecute(odbc_con, populate_reposted_sql)
 
-# # ---------------------------
-# # Step 4: Create network metrics in SQL Server using igraph in R (via RevoScaleR)
-# # ---------------------------
+# # --------------------------- #
+#### Step 2e: Create network metrics using igraph in R (via RevoScaleR) ####
+# # --------------------------- #
 
 cat(
   "\n=== Step 2e: Create network metrics in SQL Server using SQL ===\n"
@@ -278,6 +284,7 @@ JOIN #in_degree_tmp AS c
 -- Clean up
 DROP TABLE #in_degree_tmp;"
 )
+#### Step 2f: Created in-degree metrics in SQL Server using SQL ####
 cat("\n=== Step 2f: Created in-degree metrics in SQL Server using SQL ===\n")
 
 dbExecute(
@@ -301,6 +308,7 @@ JOIN #out_degree_tmp AS c
 -- Clean up
 DROP TABLE #out_degree_tmp;"
 )
+#### Step 2g: Created out-degree metrics in SQL Server using SQL ####
 cat("\n=== Step 2g: Created out-degree metrics in SQL Server using SQL ===\n")
 
 # Execute the proc sp_ComputeInfluenceScore
@@ -312,6 +320,7 @@ tryCatch(
     cat("  ⚠ Influence score computation warning:", e$message, "\n")
   }
 )
+#### Step 2h: Ran Influence score computation SQL Server using SQL ####
 cat("\n=== Step 2h: Ran Influence score computation SQL Server using SQL ===\n")
 # Execute the proc sp_ComputeEdgeweight
 tryCatch(
@@ -322,6 +331,7 @@ tryCatch(
     cat("  ⚠ Edgeweight computation warning:", e$message, "\n")
   }
 )
+#### Step 2i: Ran Edgeweight computation SQL Server using SQL ####
 cat("\n=== Step 2i: Ran Edgeweight computation SQL Server using SQL ===\n")
 # Execute the proc sp_ComputeEdgeBetweenness
 tryCatch(
@@ -332,6 +342,7 @@ tryCatch(
     cat("  ⚠ Edge betweenness computation warning:", e$message, "\n")
   }
 )
+#### Step 2j: Ran Edge betweenness computation SQL Server using SQL ####
 cat(
   "\n=== Step 2j: Ran Edge betweenness computation SQL Server using SQL ===\n"
 )
@@ -393,6 +404,7 @@ nodes_rx <- RxSqlServerData(
   FROM [BlueSkyNet].[dbo].[Person];",
   connectionString = connStr
 )
+#### Step 2k: Run igraph inside SQL compute context ####
 cat(
   "\n=== Step 2k: Run igraph inside SQL compute context ===\n"
 )
@@ -435,7 +447,7 @@ centrality_df <- rxExec(
     hits_norm <- hits_scores(g, scale = TRUE)
     comm <- cluster_leiden(
       as_undirected(g),
-      objective_function = 'modularity',
+      objective_function = "modularity",
       n_iterations = 90,
       initial_membership = V(g)$community,
       resolution = 1
@@ -545,15 +557,15 @@ dbExecute(
   JOIN dbo.centrality_tmp AS c ON p.handle = c.name;
 "
 )
+#### Step 2l: Created network metrics using igraph in R (via RevoScaleR) ####
 cat(
-  "\n=== Step 2l: Created network metrics in SQL Server using igraph in R (via RevoScaleR) ===\n"
+  "\n==Step 2l: Created network metrics using igraph in R (via RevoScaleR)==\n"
 )
-# dbExecute(odbc_con, "DROP TABLE dbo.centrality_tmp;")
 
-# # ---------------------------
-# # Step 5: Create edges and nodes csv files for later
+# # --------------------------- #
+#### Step 2m: Create edges and nodes csv files for later ####
 # #   Create table: repost_counts (to, repost_count)
-# # ---------------------------
+# # --------------------------- #
 nodes <- dbGetQuery(
   odbc_con,
   "SELECT [handle] AS name
@@ -586,7 +598,7 @@ nodes <- dbGetQuery(
   FROM [BlueSkyNet].[dbo].[Person];"
 )
 
-nodes <- nodes %>%
+nodes <- nodes |>
   mutate(across(
     where(is.character),
     ~ gsub("[[:cntrl:]]", "", .)
@@ -619,8 +631,8 @@ ORDER BY r.posted_on DESC;
 "
 )
 
-edges <- edges %>%
-  mutate(from = normalize_handle(from), to = normalize_handle(to)) %>%
+edges <- edges |>
+  mutate(from = normalize_handle(from), to = normalize_handle(to)) |>
   mutate(across(
     where(is.character),
     ~ gsub("[[:cntrl:]]", "", .)
@@ -631,7 +643,7 @@ write_parquet(edges, project_path("docs", "graphs", "speirgorm_edges.parquet"))
 cat(
   "\n=== Step 2m: Created edges and nodes csv files for later ===\n"
 )
-
+#### Step 2n: Run remaining stored procedures in SQL server ####
 cat(
   "\n=== Step 2n: Run remaining stored procedures in SQL server===\n"
 )
@@ -655,10 +667,10 @@ tryCatch(
 )
 
 tobermvd <- c(
-  'posts_local',
-  'reposts_local',
-  'posts_df',
-  'centrality_df'
+  "posts_local",
+  "reposts_local",
+  "posts_df",
+  "centrality_df"
 )
 rm(list = tobermvd)
 gc()

@@ -1,5 +1,5 @@
 source(here::here("0_functions.R"))
-#### Build Graph ####
+#### Step 3a: Build igraph object and plot basic network ####
 cat("\n=== Step 3a: Build igraph object and plot basic network ===\n")
 set.seed(22230)
 num_posts <- nrow(read_parquet(project_path(
@@ -26,7 +26,7 @@ if (sql_server_available()) {
   )
 }
 # ============================================================================ #
-#### SECTION 2: Network-LEVEL METRICS ####
+#### Step 3b: Build out the metrics using igraph ####
 # ============================================================================ #
 cat("\n=== Step 3b: Build out the metrics using igraph... ===\n")
 
@@ -88,6 +88,7 @@ if (sql_server_available()) {
   )
   rxDataStep(ig_summary_df, ig_sql, append = "rows")
 }
+#### Step 3c: BlueSkyNetWorks: Computing Network Metrics using StatNet ####
 cat(
   "\n=== Step 3c: BlueSkyNetWorks: Computing Network Metrics using StatNet ===\n"
 )
@@ -108,7 +109,7 @@ bsn_network_size <- network.size(bluSkynet)
 bsn_degree <- sna::degree(bluSkynet)
 bsn_ideg <- sna::degree(bluSkynet, cmode = "indegree")
 bsn_odeg <- sna::degree(bluSkynet, cmode = "outdegree")
-
+#### Step 3d: Plotting degree distributions and scatter plot ####
 cat("\n=== Step 3d: Plotting degree distributions and scatter plot ===\n")
 
 save_graph_svg(
@@ -152,7 +153,7 @@ save_graph_svg(
   folder = "images",
   filename = "outdegree_dist.svg"
 )
-
+#### Step 3e: Compute network metrics using StatNet ####
 cat("\n=== Step 3e: Compute network metrics using StatNet ===\n")
 bsn_dyadcensus <- sna::dyad.census(bluSkynet)
 bsn_dyadcount <- sum(
@@ -220,6 +221,7 @@ if (sql_server_available()) {
   )
   rxDataStep(bsn_summary_df, ig_sql, append = "rows")
 }
+#### Step 3f: Show both Network Metrics in one table ####
 cat("\n=== Step 3f: Show both Network Metrics in one table ===\n")
 
 desc_df <- tibble(
@@ -278,14 +280,14 @@ write_csv2(
 
 
 # ============================================================================ #
-#### SECTION 3: Ploting Network - Components ####
+#### Step 3f: Plotting Network - Components ####
 # islands of nodes in the overall network #
 # ============================================================================ #
 # Ensure output directory exists before saving SVGs
 if (!dir.exists("images")) {
   dir.create("images", recursive = TRUE)
 }
-
+#### Step 3g: Plot the small components of the Graph ####
 cat("\n=== Step 3g: Plot the small components of the Graph ===\n")
 
 cat(sprintf(
@@ -294,7 +296,7 @@ cat(sprintf(
   ig_largest_component_size,
   ig_giant_component_pct
 ))
-
+#### Step 3h: Plot the small components using the igraph ####
 cat("\n=== Step 3h: Plot the small components using the igraph ===\n")
 # Identify small components (all except the largest)
 small_ids <- which(ig_comp$csize < max(ig_comp$csize))
@@ -332,7 +334,7 @@ save_graph_svg(
   folder = "images",
   filename = "igraph_small_components.svg"
 )
-
+#### Step 3i: Plot the small components using the sna ####
 cat("\n=== Step 3i: Plot the small components using the sna ===\n")
 cat(sprintf(
   "Components: %d (largest: %d = %.1f%%)\n",
@@ -381,7 +383,7 @@ save_graph_svg(
 )
 
 # ============================================================================ #
-#### SECTION 4: Computing remaining node Metrics using Statnet ####
+#### SECTION: Computing remaining node Metrics using Statnet ####
 # - igraph is already in the Person table
 # ============================================================================ #
 
@@ -406,6 +408,7 @@ betweenness_vals <- sna::betweenness(
   diag = FALSE,
   ignore.eval = FALSE
 )
+#### Step 3j: Betweenness centrality computed ####
 cat("\n=== Step 3j: Betweenness centrality computed ===\n")
 
 # Closeness Centrality (suminvdir accounts for directed graphs)
@@ -414,18 +417,21 @@ closeness_vals <- sna::closeness(
   cmode = "suminvdir",
   ignore.eval = FALSE
 )
+#### Step 3k: Closeness centrality computed ####
 cat("\n=== Step 3k: Closeness centrality computed ===\n")
 
 gc()
 
 # Eigenvector Centrality
 eigen_vals <- sna::evcent(bluSkynet, gmode = "digraph", ignore.eval = FALSE)
-cat("\n=== 3l: Eigenvector centrality computed ===\n")
+#### Step 3l: Eigenvector centrality computed ####
+cat("\n=== Step 3l: Eigenvector centrality computed ===\n")
 
 # Degree metrics (already computed but ensuring consistency)
 bsn_ideg <- sna::degree(bluSkynet, cmode = "indegree")
 bsn_odeg <- sna::degree(bluSkynet, cmode = "outdegree")
 total_degree <- bsn_ideg + bsn_odeg
+#### Step 3m: Degree metrics (in/out/total) computed ####
 cat("\n=== Step 3m: Degree metrics (in/out/total) computed ===\n")
 
 ### == these are already computed - no need to do it again == ###
@@ -441,6 +447,7 @@ cat("\n=== Step 3m: Degree metrics (in/out/total) computed ===\n")
 
 # k-Core Decomposition
 kcore_vals <- sna::kcores(bluSkynet)
+#### Step 3n: k-core decomposition computed ####
 cat("\n=== Step 3n: k-core decomposition computed ===\n")
 
 # align numeric vectors to node order
@@ -464,7 +471,7 @@ nodes_with_metrics <- nodes_df %>%
     pagerank_norm = safe_rescale(pagerank),
     authority_norm = safe_rescale(authority_score)
   )
-
+#### Step 3o: Node-level metrics compiled into 'nodes_with_metrics' tibble ####
 cat(
   "\n=== Step 3o: Node-level metrics compiled into 'nodes_with_metrics' tibble ===\n"
 )
@@ -474,7 +481,7 @@ cat(sprintf(
   ncol(nodes_with_metrics)
 ))
 
-#### Top influential nodes (various measures) ####
+### Top influential nodes (various measures) ###
 cat("\n  Top 10 nodes by different centrality measures:\n")
 cat("  --- By PageRank ---\n")
 print(
@@ -512,8 +519,8 @@ write_csv2(
   file = project_path("docs/data", "node_metrics.csv")
 )
 
-### These will be useful for a notebook === FINISH
-#### igraph layouts ####
+### These will be useful for a notebook
+#### Step 3p: igraph layouts: Computing different layouts for igraph  ####
 cat(
   "\n=== Step 3p: igraph layouts: Computing different layouts for igraph ===\n"
 )
@@ -700,7 +707,7 @@ rxExec(
 
 
 par(old_par)
-#### Top Nodes ####
+# Top Nodes
 # Select top N nodes to label (e.g., top 50 by degree)
 # the network view and any companion panels.
 coords_drl <- res_g[[1]]
@@ -746,7 +753,7 @@ for (metric_name in names(metrics)) {
 # --- end of one visualisation
 
 # ============================================================================ #
-# SECTION 1.5: Create Subgraphs by Year and Month (Parallel via rxExec)
+#### Step 3q: Creating subgraphs filtered by year and month of edgeStarts ####
 # ============================================================================ #
 cat(
   "\n=== Step 3q: Creating subgraphs filtered by year and month of edgeStarts ===\n"
