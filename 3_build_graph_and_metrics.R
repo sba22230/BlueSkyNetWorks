@@ -84,13 +84,13 @@ if (sql_server_available()) {
   ig_sql <- RxSqlServerData(
     table = "dbo.NetworkLevelMetrics",
     connectionString = connStr,
-    colInfo = list('analysis_timestamp' = list(type = "Date"))
+    colInfo = list("analysis_timestamp" = list(type = "Date"))
   )
   rxDataStep(ig_summary_df, ig_sql, append = "rows")
 }
 #### Step 3c: BlueSkyNetWorks: Computing Network Metrics using StatNet ####
 cat(
-  "\n=== Step 3c: BlueSkyNetWorks: Computing Network Metrics using StatNet ===\n"
+  "\n=== Step 3c: Computing Network Metrics using StatNet ===\n"
 )
 
 # Convert igraph to statnet
@@ -173,7 +173,8 @@ bsn_largest_component_size_pct <- (bsn_largest_component_size /
   bsn_network_size) *
   100
 # Local Clustering Coefficient (for directed graphs, variants exist)
-bsn_local_clustering <- ig_avg_local_clustering # Placeholder: SNA's clustering is more complex for directed graphs
+# Placeholder: SNA's clustering is more complex for directed graphs
+bsn_local_clustering <- ig_avg_local_clustering
 bsn_Global_clustering <- gtrans(
   bluSkynet,
   mode = "digraph",
@@ -252,24 +253,24 @@ desc_df <- tibble(
 )
 
 # Convert all metric columns to character BEFORE binding
-desc_df_chr <- desc_df %>% mutate(across(-method, as.character))
-bsn_summary_df_chr <- bsn_summary_df %>% mutate(across(-method, as.character))
-ig_summary_df_chr <- ig_summary_df %>% mutate(across(-method, as.character))
+desc_df_chr <- desc_df |> mutate(across(-method, as.character))
+bsn_summary_df_chr <- bsn_summary_df |> mutate(across(-method, as.character))
+ig_summary_df_chr <- ig_summary_df |> mutate(across(-method, as.character))
 
 comparison_table <- bind_rows(
   desc_df_chr,
   bsn_summary_df_chr,
   ig_summary_df_chr
-) %>%
+) |>
   pivot_longer(
     cols = -method,
     names_to = "metric",
     values_to = "value"
-  ) %>%
+  ) |>
   pivot_wider(
     names_from = method,
     values_from = value
-  ) %>%
+  ) |>
   mutate(run_date = Sys.Date())
 datatable(comparison_table)
 
@@ -453,11 +454,11 @@ cat("\n=== Step 3n: k-core decomposition computed ===\n")
 # align numeric vectors to node order
 node_keys <- as.character(V(g)$name)
 library(tidygraph)
-nodes_df <- as_tbl_graph(g) %>%
-  activate(nodes) %>%
+nodes_df <- as_tbl_graph(g) |>
+  activate(nodes) |>
   as_tibble()
 
-nodes_with_metrics <- nodes_df %>%
+nodes_with_metrics <- nodes_df |>
   dplyr::mutate(
     betweenness = betweenness_vals,
     closeness = closeness_vals,
@@ -471,12 +472,11 @@ nodes_with_metrics <- nodes_df %>%
     pagerank_norm = safe_rescale(pagerank),
     authority_norm = safe_rescale(authority_score)
   )
-#### Step 3o: Node-level metrics compiled into 'nodes_with_metrics' tibble ####
+#### Step 3o: Node-level metrics compiled into "nodes_with_metrics" tibble ####
 cat(
-  "\n=== Step 3o: Node-level metrics compiled into 'nodes_with_metrics' tibble ===\n"
+  "\n=== Step 3o: Node-level metrics compiled into "nodes_with_metrics" tibble ===\n"
 )
-cat(sprintf(
-  "  Rows: %d nodes | Cols: %d features\n",
+cat(sprintf("Rows: %d nodes | Cols: %d features\n",
   nrow(nodes_with_metrics),
   ncol(nodes_with_metrics)
 ))
@@ -485,23 +485,23 @@ cat(sprintf(
 cat("\n  Top 10 nodes by different centrality measures:\n")
 cat("  --- By PageRank ---\n")
 print(
-  nodes_with_metrics %>%
-    arrange(desc(pagerank)) %>%
-    select(name, pagerank, in_degree, out_degree) %>%
+  nodes_with_metrics |>
+    arrange(desc(pagerank)) |>
+    select(name, pagerank, in_degree, out_degree) |>
     head(10)
 )
 cat("  --- By Betweenness ---\n")
 print(
-  nodes_with_metrics %>%
-    arrange(desc(betweenness)) %>%
-    select(name, betweenness, total_degree) %>%
+  nodes_with_metrics |>
+    arrange(desc(betweenness)) |>
+    select(name, betweenness, total_degree) |>
     head(10)
 )
 cat("  --- By Authority Score (most reposted) ---\n")
 print(
-  nodes_with_metrics %>%
-    arrange(desc(authority_score)) %>%
-    select(name, authority_score, in_degree, reposts_received) %>%
+  nodes_with_metrics |>
+    arrange(desc(authority_score)) |>
+    select(name, authority_score, in_degree, reposts_received) |>
     head(10)
 )
 
@@ -965,19 +965,19 @@ cat("  Use network_metrics for global statistics\n")
 cat("  Use community_stats to understand cluster structure\n\n")
 
 tobermvd <- c(
-  'bsn_comp',
-  'bsn_dyadcensus',
-  'bsn_summary_df',
-  'bsn_summary_df_chr',
-  'community_layouts',
-  'coords_drl',
-  'coords_mat',
-  'dist_matrix',
-  'entry',
-  'ig_cen',
-  'ig_comp',
-  'ig_summary_df',
-  'ig_summary_df_chr'
+  "bsn_comp",
+  "bsn_dyadcensus",
+  "bsn_summary_df",
+  "bsn_summary_df_chr",
+  "community_layouts",
+  "coords_drl",
+  "coords_mat",
+  "dist_matrix",
+  "entry",
+  "ig_cen",
+  "ig_comp",
+  "ig_summary_df",
+  "ig_summary_df_chr"
 )
 rm(list = tobermvd)
 gc()
