@@ -1064,6 +1064,39 @@ parse_color_single <- function(
   fallback
 }
 
+library(igraph)
+library(RColorBrewer)
+
+vertexColours <- function(g, alpha = 0.75) {
+  comms <- as.factor(V(g)$community)
+  n_comms <- nlevels(comms)
+  
+  if (n_comms == 0) {
+    return(character(0))
+  }
+  
+  # Combine 3 distinct qualitative palettes (8 + 8 + 12 = 28 colours)
+  qual_cols <- c(
+    brewer.pal(8, "Dark2"),
+    brewer.pal(8, "Set2"),
+    brewer.pal(12, "Paired")
+  )
+  
+  if (n_comms <= length(qual_cols)) {
+    cols <- qual_cols[seq_len(n_comms)]
+  } else {
+    cols <- colorRampPalette(qual_cols)(n_comms)
+  }
+  
+  community_cols <- setNames(cols, levels(comms))
+  vertex_cols <- adjustcolor(
+    community_cols[as.character(comms)],
+    alpha.f = alpha
+  )
+  
+  return(vertex_cols)
+}
+
 sanitize_xml <- function(x) {
   x <- gsub("&", "&amp;", x, fixed = TRUE)
   x <- gsub("<", "&lt;", x, fixed = TRUE)
@@ -1356,6 +1389,7 @@ plot_top_nodes <- function(
     xy,
     top_n = 50,
     title = NULL,
+    vertex_cols,
     filename
 ) {
   top_nodes <- names(sort(scores, decreasing = TRUE))[seq_len(top_n)]
@@ -1363,15 +1397,6 @@ plot_top_nodes <- function(
   save_graph_svg(
     plot_or_expr = function() {
       g_top <- induced_subgraph(g, vids = top_nodes)
-      comms <- as.factor(V(g_top)$community)
-      community_cols <- setNames(
-        rainbow(length(levels(comms))),
-        levels(comms)
-      )
-      vertex_cols <- adjustcolor(
-        community_cols[as.character(comms)],
-        alpha.f = 0.6
-      )
       xy_top <- xy[match(top_nodes, V(g)$name), ]
       
       plot.igraph(
@@ -1506,11 +1531,11 @@ process_ym <- function(
   } else {
     rep(6, vcount(sub_g))
   }
-  comms <- as.factor(V(sub_g)$community)
-  community_cols <- setNames(rainbow(length(levels(comms))), levels(comms))
+  #comms <- as.factor(V(sub_g)$community)
+  #community_cols <- setNames(rainbow(length(levels(comms))), levels(comms))
   
-  vcol <- adjustcolor(community_cols[as.character(comms)], alpha.f = 0.6)
-  
+  #vcol <- adjustcolor(community_cols[as.character(comms)], alpha.f = 0.6)
+  vcol <- vertex_colours
   out_file <- paste0("images/SubGraph_", ym, ".svg")
   svg(out_file, width = 20, height = 12)
   layout(grid_matrix)

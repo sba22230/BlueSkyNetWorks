@@ -1,5 +1,5 @@
 source(here::here("0_functions.R"))
-
+#### Build Graph ####
 cat("\n=== Step 3a: Build igraph object and plot basic network ===\n")
 set.seed(22230)
 num_posts <- nrow(read_parquet(project_path(
@@ -25,9 +25,9 @@ if (sql_server_available()) {
     overwrite = TRUE
   )
 }
-# ============================================================================
-# SECTION 2: Network-LEVEL METRICS
-# ============================================================================
+# ============================================================================ #
+#### SECTION 2: Network-LEVEL METRICS ####
+# ============================================================================ #
 cat("\n=== Step 3b: Build out the metrics using igraph... ===\n")
 
 ig_network_size <- vcount(g)
@@ -277,9 +277,10 @@ write_csv2(
 )
 
 
-# ============================================================================
-# SECTION 3: Ploting Network - Components, islands of nodes in the overall network
-# ============================================================================
+# ============================================================================ #
+#### SECTION 3: Ploting Network - Components ####
+# islands of nodes in the overall network #
+# ============================================================================ #
 # Ensure output directory exists before saving SVGs
 if (!dir.exists("images")) {
   dir.create("images", recursive = TRUE)
@@ -379,10 +380,10 @@ save_graph_svg(
   filename = "sna_small_components.svg"
 )
 
-# ============================================================================
-# SECTION 4: Computing remaining node Metrics using Statnet
+# ============================================================================ #
+#### SECTION 4: Computing remaining node Metrics using Statnet ####
 # - igraph is already in the Person table
-# ============================================================================
+# ============================================================================ #
 
 # Betweenness Centrality
 # 1. Social networks
@@ -473,7 +474,7 @@ cat(sprintf(
   ncol(nodes_with_metrics)
 ))
 
-# Top influential nodes (various measures)
+#### Top influential nodes (various measures) ####
 cat("\n  Top 10 nodes by different centrality measures:\n")
 cat("  --- By PageRank ---\n")
 print(
@@ -512,6 +513,7 @@ write_csv2(
 )
 
 ### These will be useful for a notebook === FINISH
+#### igraph layouts ####
 cat(
   "\n=== Step 3p: igraph layouts: Computing different layouts for igraph ===\n"
 )
@@ -698,6 +700,7 @@ rxExec(
 
 
 par(old_par)
+#### Top Nodes ####
 # Select top N nodes to label (e.g., top 50 by degree)
 # the network view and any companion panels.
 coords_drl <- res_g[[1]]
@@ -729,6 +732,7 @@ for (metric_name in names(metrics)) {
     xy = xy,
     top_n = 50,
     title = paste("Top", metric_name, "nodes"),
+    vertex_cols = vertex_colours,
     filename = paste0("TopNodes_", metric_name, ".svg")
   )
 }
@@ -741,9 +745,9 @@ for (metric_name in names(metrics)) {
 
 # --- end of one visualisation
 
-# ============================================================================
+# ============================================================================ #
 # SECTION 1.5: Create Subgraphs by Year and Month (Parallel via rxExec)
-# ============================================================================
+# ============================================================================ #
 cat(
   "\n=== Step 3q: Creating subgraphs filtered by year and month of edgeStarts ===\n"
 )
@@ -893,9 +897,9 @@ if (sql_server_available()) {
     overwrite = TRUE
   )
 }
-# ============================================================================
+# ============================================================================ #
 # SECTION 6: SAVE RESULTS
-# ============================================================================
+# ============================================================================ #
 cat(
   "\n=== Step 3r: Print out the summary metrics ===\n"
 )
