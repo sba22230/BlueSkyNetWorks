@@ -474,7 +474,7 @@ nodes_with_metrics <- nodes_df |>
   )
 #### Step 3o: Node-level metrics compiled into "nodes_with_metrics" tibble ####
 cat(
-  "\n=== Step 3o: Node-level metrics compiled into "nodes_with_metrics" tibble ===\n"
+  "\n=== Step 3o: Node-level metrics compiled into 'nodes_with_metrics' tibble ===\n"
 )
 cat(sprintf("Rows: %d nodes | Cols: %d features\n",
   nrow(nodes_with_metrics),
@@ -739,7 +739,7 @@ for (metric_name in names(metrics)) {
     xy = xy,
     top_n = 50,
     title = paste("Top", metric_name, "nodes"),
-    vertex_cols = vertex_colours,
+    vertex_cols = vertexColours(g),
     filename = paste0("TopNodes_", metric_name, ".svg")
   )
 }

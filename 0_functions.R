@@ -1397,7 +1397,9 @@ plot_top_nodes <- function(
   save_graph_svg(
     plot_or_expr = function() {
       g_top <- induced_subgraph(g, vids = top_nodes)
-      xy_top <- xy[match(top_nodes, V(g)$name), ]
+      top_indices <- match(V(g_top)$name, V(g)$name)
+      xy_top <- xy[top_indices, , drop = FALSE]
+      top_vertex_cols <- vertex_cols[top_indices]
       
       plot.igraph(
         g_top,
@@ -1406,17 +1408,26 @@ plot_top_nodes <- function(
         vertex.size = 4,
         vertex.label.cex = 0.25,
         edge.arrow.size = 0.9,
-        vertex.color = vertex_cols
+        vertex.color = top_vertex_cols
       )
-      legend(
-        "topright",
-        legend = names(community_cols),
-        col = community_cols,
-        pch = 16,
-        pt.cex = 1.2,
-        bty = "n",
-        title = "Community"
-      )
+      communities <- igraph::vertex_attr(g_top, "community")
+      if (!is.null(communities)) {
+        community_labels <- as.character(communities)
+        first_in_community <- !duplicated(community_labels)
+        community_cols <- stats::setNames(
+          top_vertex_cols[first_in_community],
+          community_labels[first_in_community]
+        )
+        legend(
+          "topright",
+          legend = names(community_cols),
+          col = community_cols,
+          pch = 16,
+          pt.cex = 1.2,
+          bty = "n",
+          title = "Community"
+        )
+      }
     },
     filename = filename,
     folder = project_path("docs", "images")
