@@ -1484,7 +1484,7 @@ process_ym <- function(
     vertex_names <- as.character(seq_len(igraph::vcount(sub_g)))
   }
 
-  # Extract edge-level posts and attach community membership from the graph object
+  # Extract edge-level posts, attach community membership from the graph obj
   nodes <- igraph::as_data_frame(sub_g, what = "vertices")
   edges <- igraph::as_data_frame(sub_g, what = "edges")
 
@@ -1514,7 +1514,7 @@ process_ym <- function(
     wordcloud(
       words = freq_df$word,
       freq = freq_df$n,
-      max.words = 200,
+      max.words = 50,
       random.order = FALSE,
       rot.per = 0.35,
       colors = RColorBrewer::brewer.pal(8, "Dark2")
@@ -1522,7 +1522,24 @@ process_ym <- function(
   }
 
   # build a grid layout for the plots: 3 rows, 2 columns
-  grid_matrix <- matrix(c(1, 2, 1, 3, 1, 4), nrow = 3, byrow = TRUE)
+  grid_matrix <- matrix(
+    c(
+      1,
+      1,
+      2,
+      3,
+      1,
+      1,
+      4,
+      4,
+      1,
+      1,
+      4,
+      4
+    ),
+    nrow = 3,
+    byrow = TRUE
+  )
   net_size <- vcount(sub_g)
 
   # plot creation
@@ -1536,7 +1553,15 @@ process_ym <- function(
     "edges\n"
   )
 
-  main_title <- paste0("Sub Graph ", net_size, " nodes\n(", ym, ")")
+  main_title <- paste0(
+    "Sub Graph for",
+    ym,
+    "with",
+    net_size,
+    "nodes and",
+    ecount(sub_g),
+    "edges\n"
+  )
 
   # Precompute vertex aesthetics (bug fix: subg -> sub_g)
   vsize <- if (!is.null(V(sub_g)$authority_score)) {

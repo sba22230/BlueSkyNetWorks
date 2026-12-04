@@ -778,6 +778,7 @@ results <- rxExec(
   ym = rxElemArg(unique_ym),
   year_month = year_month,
   g = g,
+  full_layout = res_g[[1]],
   pal = pal,
   ds_Graphs = ds_Graphs,
   # save_graph_svg = save_graph_svg,
