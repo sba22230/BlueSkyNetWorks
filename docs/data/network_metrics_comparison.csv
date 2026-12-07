@@ -1,24 +1,24 @@
 metric;description;network/sna;igraph;run_date
-analysis_timestamp;Date that the metrics were generated;2026-12-04;2026-12-04;2026-12-04
-network_size;Number of nodes (users) in network;21361;21361;2026-12-04
-edge_count;Number of directed edges (reposts);59864;59864;2026-12-04
-dyad_count;Total number of possible dyadic pairs;228135480;228135480;2026-12-04
-density;Proportion of possible edges present;0.000131202739705372;0.000131202739705372;2026-12-04
-mutual_pairs;Number of mutual dyads (both directions present);1319;1319;2026-12-04
-asymetric_pairs;Number of asymmetric dyads (one direction only);57226;57226;2026-12-04
-isolated_nodes;Number of dyads with no connection;228076935;228076935;2026-12-04
-diameter;Longest shortest path between any two nodes;9;9;2026-12-04
-avg_path_length;Average shortest path across all node pairs;3.52198648823357;0.137619157650019;2026-12-04
-neighbours_average;Average number of adjacent nodes per node;13234;13234;2026-12-04
-reciprocity_default;Proportion of edges that are reciprocated (edgewise reciprocity);0.0440665508485901;0.0440665508485901;2026-12-04
-reciprocity_ratio;Proportion of non-null dyads that are mutual (dyadic reciprocity);0.0225296780254505;0.0225296780254505;2026-12-04
-average_in_degree;Average number of incoming ties per node;2.80249052010674;4.85674827957493;2026-12-04
-average_out_degree;Average number of outgoing ties per node;2.80249052010674;4.85674827957493;2026-12-04
-most_replied_to;Node with highest in-degree (most replies received);ciaraioch.bsky.social;ciaraioch.bsky.social;2026-12-04
-most_active_replier;Node with highest out-degree (most replies/reposts sent);sharrow.bsky.social;sharrow.bsky.social;2026-12-04
-num_components;Number of disconnected components;18;18;2026-12-04
-largest_component_size;Nodes in largest connected component;21327;21327;2026-12-04
-giant_component_pct;Percentage of nodes in largest component;99.8408314217499;99.8408314217499;2026-12-04
-transitivity_val;Global clustering coefficient (transitivity);0.0947436503293636;0.0379340578029785;2026-12-04
-avg_local_clustering;Mean of local clustering coefficients;0.127314792787;0.127314792787;2026-12-04
-centralization_in;Degree centralization index (in-degree);0.170952219003366;0.403649368570433;2026-12-04
+analysis_timestamp;Date that the metrics were generated;2026-12-07;2026-12-07;2026-12-07
+network_size;Number of nodes (users) in network;21406;21406;2026-12-07
+edge_count;Number of directed edges (reposts);60048;60048;2026-12-07
+dyad_count;Total number of possible dyadic pairs;229097715;229097715;2026-12-07
+density;Proportion of possible edges present;0.000131053249483523;0.000131053249483523;2026-12-07
+mutual_pairs;Number of mutual dyads (both directions present);1323;1323;2026-12-07
+asymetric_pairs;Number of asymmetric dyads (one direction only);57402;57402;2026-12-07
+isolated_nodes;Number of dyads with no connection;229038990;229038990;2026-12-07
+diameter;Longest shortest path between any two nodes;9;9;2026-12-07
+avg_path_length;Average shortest path across all node pairs;3.52094624926123;0.137265908201966;2026-12-07
+neighbours_average;Average number of adjacent nodes per node;13258;13258;2026-12-07
+reciprocity_default;Proportion of edges that are reciprocated (edgewise reciprocity);0.0440647482014388;0.0440647482014388;2026-12-07
+reciprocity_ratio;Proportion of non-null dyads that are mutual (dyadic reciprocity);0.0225287356321839;0.0225287356321839;2026-12-07
+average_in_degree;Average number of incoming ties per node;2.80519480519481;4.8692889843969;2026-12-07
+average_out_degree;Average number of outgoing ties per node;2.80519480519481;4.8692889843969;2026-12-07
+most_replied_to;Node with highest in-degree (most replies received);ciaraioch.bsky.social;ciaraioch.bsky.social;2026-12-07
+most_active_replier;Node with highest out-degree (most replies/reposts sent);sharrow.bsky.social;sharrow.bsky.social;2026-12-07
+num_components;Number of disconnected components;18;18;2026-12-07
+largest_component_size;Nodes in largest connected component;21372;21372;2026-12-07
+giant_component_pct;Percentage of nodes in largest component;99.8411660282164;99.8411660282164;2026-12-07
+transitivity_val;Global clustering coefficient (transitivity);0.0947944951701952;0.0377535121963837;2026-12-07
+avg_local_clustering;Mean of local clustering coefficients;0.127539206921966;0.127539206921966;2026-12-07
+centralization_in;Degree centralization index (in-degree);0.173302564547159;0.411583921532523;2026-12-07
