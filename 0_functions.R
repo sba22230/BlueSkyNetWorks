@@ -1069,9 +1069,22 @@ parse_color_single <- function(
 library(igraph)
 library(RColorBrewer)
 
-vertexColours <- function(g, alpha = 0.75) {
+vertexColours <- function(g, alpha = 0.75, community_levels = NULL) {
   comms <- as.factor(V(g)$community)
-  n_comms <- nlevels(comms)
+  if (is.null(community_levels)) {
+    community_levels <- levels(comms)
+  } else {
+    community_levels <- as.character(community_levels)
+    missing_communities <- setdiff(levels(comms), community_levels)
+    if (length(missing_communities)) {
+      stop(
+        "community_levels is missing graph communities: ",
+        paste(missing_communities, collapse = ", "),
+        call. = FALSE
+      )
+    }
+  }
+  n_comms <- length(community_levels)
 
   if (n_comms == 0) {
     return(character(0))
@@ -1090,7 +1103,7 @@ vertexColours <- function(g, alpha = 0.75) {
     cols <- colorRampPalette(qual_cols)(n_comms)
   }
 
-  community_cols <- setNames(cols, levels(comms))
+  community_cols <- setNames(cols, community_levels)
   vertex_cols <- adjustcolor(
     community_cols[as.character(comms)],
     alpha.f = alpha
@@ -1444,13 +1457,10 @@ process_ym <- function(
   ym,
   year_month,
   g,
+  full_layout = full_layout,
   pal,
   ds_Graphs,
-  # save_graph_svg,
-  # save_network_svg,
-  # plot_word_comparison_date,
   sql_server_available
-  # ,render_word_comparison_date
 ) {
   library(dplyr)
   library(stringr)
@@ -1463,6 +1473,18 @@ process_ym <- function(
   library(RColorBrewer)
   library(tidyr)
 
+  sentiment_cols <- c(
+    anticipation = "#00BCD4",
+    fear = "#009688",
+    trust = "#3F51B5",
+    joy = "#afaf4c",
+    anger = "#cf146b",
+    sadness = "#2196F3",
+    surprise = "#9C27B0",
+    disgust = "#f76156",
+    positive = "#3f7206",
+    negative = "#B71C1C"
+  )
   # date preparation - build the sub graphs
   eids <- which(year_month == ym)
   if (length(eids) == 0) {
@@ -1475,10 +1497,10 @@ process_ym <- function(
   bsn_ideg <- sna::degree(sub_net, cmode = "indegree")
   bsn_odeg <- sna::degree(sub_net, cmode = "outdegree")
   total_degree <- bsn_ideg + bsn_odeg
-  top_indices <- order(total_degree, decreasing = TRUE)[
-    seq_len(min(20L, length(total_degree)))
-  ]
-
+  top_indices <- order(total_degree, decreasing = TRUE)[seq_len(min(
+    20L,
+    length(total_degree)
+  ))]
   vertex_names <- igraph::V(sub_g)$name
   if (is.null(vertex_names)) {
     vertex_names <- as.character(seq_len(igraph::vcount(sub_g)))
@@ -1503,13 +1525,42 @@ process_ym <- function(
 
   sentiment_summary <- sentiment_analysis |>
     count(sentiment, sort = TRUE)
+  # Adding potential to colour the word cloud by sentiment, but not used in the current implementation
+  sentiment_words <- sentiment_analysis |>
+    filter(
+      sentiment %in%
+        c(
+          "anticipation",
+          "fear",
+          "trust",
+          "joy",
+          "anger",
+          "sadness",
+          "surprise",
+          "disgust"
+        )
+    ) |>
+    count(word, sentiment, sort = TRUE) |>
+    dplyr::group_by(word) |>
+    dplyr::slice_max(n, n = 1, with_ties = FALSE) |>
+    dplyr::ungroup()
 
   counts <- sentiment_summary$n
   names(counts) <- sentiment_summary$sentiment
   counts <- counts[order(counts)]
   global_freq <- tidy_posts |>
     count(word, sort = TRUE)
-
+  # adding sentiment to the word cloud data frame for potential future use
+  wc_words <- dplyr::left_join(
+    global_freq,
+    sentiment_words[, c("word", "sentiment")],
+    by = "word"
+  )
+  wc_words$colour <- ifelse(
+    is.na(wc_words$sentiment),
+    "grey70",
+    sentiment_cols[wc_words$sentiment]
+  )
   make_wordcloud_base <- function(freq_df) {
     wordcloud(
       words = freq_df$word,
@@ -1517,26 +1568,14 @@ process_ym <- function(
       max.words = 50,
       random.order = FALSE,
       rot.per = 0.35,
-      colors = RColorBrewer::brewer.pal(8, "Dark2")
+      #colors = RColorBrewer::brewer.pal(8, "Dark2")
+      colors = wc_words$colour
     )
   }
 
   # build a grid layout for the plots: 3 rows, 2 columns
   grid_matrix <- matrix(
-    c(
-      1,
-      1,
-      2,
-      3,
-      1,
-      1,
-      4,
-      4,
-      1,
-      1,
-      4,
-      4
-    ),
+    c(1, 1, 2, 3, 1, 1, 4, 4, 1, 1, 5, 5),
     nrow = 3,
     byrow = TRUE
   )
@@ -1554,65 +1593,72 @@ process_ym <- function(
   )
 
   main_title <- paste0(
-    "Sub Graph for",
+    "Sub Graph for ",
     ym,
-    "with",
+    " with ",
     net_size,
-    "nodes and",
+    " nodes and ",
     ecount(sub_g),
-    "edges\n"
+    " edges\n"
   )
 
   # Precompute vertex aesthetics (bug fix: subg -> sub_g)
   vsize <- if (!is.null(V(sub_g)$authority_score)) {
-    V(sub_g)$authority_score * 3
+    V(sub_g)$authority_score * 10
   } else {
     rep(6, vcount(sub_g))
   }
-  vcol <- vertexColours(sub_g)
+  vcol <- vertexColours(
+    sub_g,
+    community_levels = levels(as.factor(V(g)$community))
+  )
   out_file <- paste0("images/SubGraph_", ym, ".svg")
   svg(out_file, width = 20, height = 12)
   layout(grid_matrix)
 
-  # Igraph layout
-  if (net_size > 1500) {
-    coords <- layout_with_drl(sub_g, options = list(simmer.attraction = 0))
-  } else if (net_size >= 1000) {
-    coords <- layout_nicely(sub_g, dim = 2)
-  } else {
-    edge_weights <- E(sub_g)$weight
-    if (is.null(edge_weights)) {
-      edge_weights <- rep(1, ecount(sub_g))
-    }
-    coords <- layout_with_fr(
-      sub_g,
-      dim = 2,
-      niter = max(50, floor(net_size / 3)),
-      start.temp = sqrt(net_size),
-      weights = edge_weights
-    )
+  layout_rows <- match(vertex_names, full_layout$name)
+  if (anyNA(layout_rows)) {
+    stop("Full-graph layout is missing coordinates for subgraph vertices.")
   }
 
-  # Plot the subgraph using igraph
+  coords <- as.matrix(
+    full_layout[layout_rows, c("x", "y"), drop = FALSE]
+  )
+  if (any(!is.finite(coords))) {
+    stop("Full-graph layout contains non-finite coordinates.")
+  }
+
+  pad_bounds <- function(values) {
+    bounds <- range(values)
+    padding <- max(diff(bounds) * 0.02, 0.1)
+    bounds + c(-padding, padding)
+  }
+
+  xlim <- pad_bounds(full_layout$x)
+  ylim <- pad_bounds(full_layout$y)
+
   plot.igraph(
     sub_g,
     layout = coords,
+    rescale = FALSE,
+    xlim = xlim,
+    ylim = ylim,
     main = main_title,
     vertex.size = vsize,
     vertex.label = NA,
-    rescale = TRUE,
     edge.arrow.size = 0.3,
     vertex.color = vcol
   )
-  label_coords <- igraph::norm_coords(coords, -1, 1, -1, 1)
+
   graphics::text(
-    x = label_coords[top_indices, 1],
-    y = label_coords[top_indices, 2],
-    offset = 0.5,
+    x = coords[top_indices, 1],
+    y = coords[top_indices, 2],
     labels = vertex_names[top_indices],
     cex = 0.9,
     col = vcol[top_indices],
-    font = 2
+    font = 2,
+    pos = 3,
+    offset = 0.5
   )
   communities <- igraph::vertex_attr(sub_g, "community")
   if (!is.null(communities)) {
@@ -1638,7 +1684,7 @@ process_ym <- function(
   barplot(
     counts,
     horiz = TRUE,
-    col = grDevices::rainbow(length(counts), alpha = 0.7),
+    col = sentiment_cols[names(counts)],
     border = NA,
     main = "Sentiment Analysis Using NRC Lexicon",
     xlab = "Count",
@@ -1648,31 +1694,47 @@ process_ym <- function(
   # Plot 3 the word cloud
   make_wordcloud_base(global_freq) # row 2 col 2
 
-  # Plot 4 the degree scatter plot
-  graphics::plot(
-    bsn_ideg,
-    bsn_odeg,
-    type = "n",
-    xlab = "Re-posts received",
-    ylab = "Re-posts made",
-    main = "In/Out Degree (top 20 labeled)"
+  # Plot 4 the network metrics summary
+  plot.new()
+
+  text(
+    0,
+    1,
+    labels = paste(
+      "Accounts:",
+      format(vcount(sub_g), big.mark = ","),
+      "\n",
+      "Reposts:",
+      format(ecount(sub_g), big.mark = ","),
+      "\n",
+      "Communities:",
+      length(unique(V(sub_g)$community)),
+      "\n",
+      "Largest Community:",
+      sprintf("%.1f%%", max(prop.table(table(V(sub_g)$community))) * 100),
+      "\n\n",
+      "Most Active:\n",
+      vertex_names[
+        order(total_degree, decreasing = TRUE)[1]
+      ]
+    ),
+    adj = c(0, 1),
+    cex = 1.2
   )
-  graphics::points(
-    bsn_ideg,
-    bsn_odeg,
-    pch = 16,
-    cex = 0.7,
-    col = grDevices::adjustcolor("steelblue", alpha.f = 0.35)
+
+  # Plot 5 Community Sizes
+  comm_sizes <- sort(
+    table(V(sub_g)$community),
+    decreasing = TRUE
   )
-  graphics::abline(0, 1, lty = 3)
-  graphics::text(
-    bsn_ideg[top_indices],
-    bsn_odeg[top_indices],
-    labels = vertex_names[top_indices],
-    cex = 0.65,
-    pos = 3,
-    offset = 0.35,
-    col = 2
+
+  barplot(
+    head(comm_sizes, 10),
+    horiz = TRUE,
+    col = community_cols[names(head(comm_sizes, 10))],
+    las = 1,
+    main = "Largest Communities",
+    xlab = "Accounts"
   )
   dev.off()
   if (sql_server_available()) {
