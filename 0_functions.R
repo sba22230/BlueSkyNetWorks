@@ -1565,7 +1565,7 @@ process_ym <- function(
     wordcloud(
       words = freq_df$word,
       freq = freq_df$n,
-      max.words = 50,
+      max.words = 20,
       random.order = FALSE,
       rot.per = 0.35,
       #colors = RColorBrewer::brewer.pal(8, "Dark2")
