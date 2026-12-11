@@ -69,8 +69,8 @@ create_edges_sql <- "--Drop existing edge table if it exists
 IF OBJECT_ID('dbo.Reposted', 'U') IS NOT NULL
 BEGIN
      DROP TABLE dbo.Reposted;
--- END;
-
+END;
+BEGIN
 -- 3. Create edge table for repost relationships
 CREATE TABLE dbo.Reposted (
     post_uri NVARCHAR(512) NOT NULL,
@@ -95,7 +95,8 @@ create_nodes_sql <- "-- 1. Drop existing graph node table if it exists
 IF OBJECT_ID('dbo.Person', 'U') IS NOT NULL
 BEGIN
     DROP TABLE dbo.Person;
---END;
+END;
+BEGIN
 -- 2. Create graph node table for persons
 CREATE TABLE Person (
     handle NVARCHAR(255) NOT NULL,        -- unique user handle

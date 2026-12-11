@@ -27,22 +27,41 @@ GO
 -- ============================================================================
 
 -- Degree metrics: count incoming and outgoing edges
--- In-Degree: how many times a post was reposted (reposts_received)
--- Out-Degree: how many times a user reposted (reposts_made)
-/*
-UPDATE dbo.Person
-SET 
-    reposts_received = COALESCE((
-        SELECT COUNT(*) 
-        FROM dbo.Reposted
-        WHERE $to_id = dbo.Person.$node_id
-    ), 0),
-    reposts_made = COALESCE((
-        SELECT COUNT(*)
-        FROM dbo.Reposted
-        WHERE $from_id = dbo.Person.$node_id
-    ), 0);
-*/
+-- in_degree/out_degree are graph edge multiplicities.
+-- reposts_received/reposts_made are engagement counts with the same edge orientation:
+-- Reposted: reposter ($from_id) -> original author ($to_id).
+CREATE OR ALTER PROCEDURE [dbo].[sp_ComputeDegreeMetrics]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    ;WITH degree_counts AS (
+        SELECT
+            p.$node_id AS node_id,
+            COALESCE(in_count.counted, 0) AS in_degree,
+            COALESCE(out_count.counted, 0) AS out_degree
+        FROM dbo.Person AS p
+        LEFT JOIN (
+            SELECT $to_id AS node_id, COUNT(*) AS counted
+            FROM dbo.Reposted
+            GROUP BY $to_id
+        ) AS in_count ON in_count.node_id = p.$node_id
+        LEFT JOIN (
+            SELECT $from_id AS node_id, COUNT(*) AS counted
+            FROM dbo.Reposted
+            GROUP BY $from_id
+        ) AS out_count ON out_count.node_id = p.$node_id
+    )
+    UPDATE p
+    SET p.in_degree = d.in_degree,
+        p.out_degree = d.out_degree,
+        p.total_degree = d.in_degree + d.out_degree,
+        p.reposts_received = d.in_degree,
+        p.reposts_made = d.out_degree
+    FROM dbo.Person AS p
+    JOIN degree_counts AS d ON d.node_id = p.$node_id;
+END;
+GO
 -- ============================================================================
 -- SECTION 2: CLOSENESS CENTRALITY
 -- ============================================================================
@@ -53,16 +72,21 @@ SET
 CREATE OR ALTER   PROCEDURE [dbo].[sp_ComputeCloseness]
 AS
 BEGIN
-    -- Create temp table to store closeness values
+    SET NOCOUNT ON;
+
+    -- closeness is computed as outgoing reachability:
+    -- reposter -> original author
     CREATE TABLE #closeness_temp (
         handle NVARCHAR(255) NOT NULL PRIMARY KEY,
         avg_distance FLOAT,
-        closeness FLOAT
+        closeness FLOAT,
+        closeness_norm FLOAT
     );
 
-    -- For each person, compute average shortest path to all reachable others
+    -- For each person, use breadth-first search for true all-reachable-node distances.
     DECLARE @person_handle NVARCHAR(255);
-    DECLARE @person_id NVARCHAR(1000) --UNIQUEIDENTIFIER;
+    DECLARE @person_id NVARCHAR(1000);
+    DECLARE @node_count INT = (SELECT COUNT(*) FROM dbo.Person);
     DECLARE person_cursor CURSOR FOR 
         SELECT handle, $node_id FROM dbo.Person;
 
@@ -71,26 +95,72 @@ BEGIN
 
     WHILE @@FETCH_STATUS = 0
     BEGIN
-        DECLARE @avg_dist FLOAT;
-        DECLARE @reachable INT;
+        DECLARE @sum_distances FLOAT = 0;
+        DECLARE @reachable INT = 0;
 
-        -- Use SHORTEST_PATH to find distances
-        WITH reachable_nodes AS (
-            SELECT DISTINCT p2.handle, 1 AS distance
-            FROM dbo.Person p1
-            JOIN dbo.Reposted r ON p1.$node_id = r.$from_id
-            JOIN dbo.Person p2 ON r.$to_id = p2.$node_id
-            WHERE p1.$node_id = @person_id
-        )
-        SELECT 
-            @avg_dist = COALESCE(AVG(CAST(distance AS FLOAT)), 0),
-            @reachable = COUNT(*)
-        FROM reachable_nodes;
+        CREATE TABLE #visited (
+            node_id NVARCHAR(1000) NOT NULL PRIMARY KEY,
+            distance INT NOT NULL
+        );
+        CREATE TABLE #frontier (
+            node_id NVARCHAR(1000) NOT NULL PRIMARY KEY
+        );
 
-        -- Closeness = 1 / average_distance (or proportion of reachable nodes)
+        INSERT INTO #frontier(node_id)
+        SELECT DISTINCT r.$to_id
+        FROM dbo.Reposted AS r
+        WHERE r.$from_id = @person_id;
+
+        DECLARE @distance INT = 1;
+
+        WHILE EXISTS (SELECT 1 FROM #frontier)
+        BEGIN
+            INSERT INTO #visited(node_id, distance)
+            SELECT f.node_id, @distance
+            FROM #frontier AS f
+            WHERE f.node_id <> @person_id
+              AND NOT EXISTS (
+                  SELECT 1 FROM #visited AS v
+                  WHERE v.node_id = f.node_id
+              );
+
+            DELETE FROM #frontier;
+
+            INSERT INTO #frontier(node_id)
+            SELECT DISTINCT r.$to_id
+            FROM dbo.Reposted AS r
+            JOIN #visited AS v ON v.node_id = r.$from_id
+            WHERE v.distance = @distance
+              AND r.$to_id <> @person_id
+              AND NOT EXISTS (
+                  SELECT 1 FROM #visited AS old_v
+                  WHERE old_v.node_id = r.$to_id
+              );
+
+            SET @distance += 1;
+        END;
+
+        SELECT
+            @reachable = COUNT(*),
+            @sum_distances = COALESCE(SUM(CAST(distance AS FLOAT)), 0)
+        FROM #visited;
+
+        DECLARE @avg_dist FLOAT =
+            CASE WHEN @reachable > 0 THEN @sum_distances / @reachable ELSE 0 END;
+        DECLARE @closeness FLOAT =
+            CASE WHEN @sum_distances > 0 THEN @reachable / @sum_distances ELSE 0 END;
+        DECLARE @closeness_norm FLOAT =
+            CASE
+                WHEN @sum_distances > 0 AND @node_count > 1
+                    THEN (@closeness * CAST(@reachable AS FLOAT) / (@node_count - 1))
+                ELSE 0
+            END;
+
         INSERT INTO #closeness_temp
-        VALUES (@person_handle, @avg_dist, 
-                CASE WHEN @avg_dist > 0 THEN 1.0 / @avg_dist ELSE 0 END);
+        VALUES (@person_handle, @avg_dist, @closeness, @closeness_norm);
+
+        DROP TABLE #frontier;
+        DROP TABLE #visited;
 
         FETCH NEXT FROM person_cursor INTO @person_handle, @person_id;
     END;
@@ -100,7 +170,8 @@ BEGIN
 
     -- Update Person table with closeness values
     UPDATE p
-    SET closeness = c.closeness
+    SET closeness = c.closeness,
+        closeness_norm = c.closeness_norm
     FROM dbo.Person p
     JOIN #closeness_temp c ON p.handle = c.handle;
 
@@ -156,6 +227,7 @@ BEGIN
     BEGIN
         -- Get neighbors of this person (both in and out)
         DECLARE @neighbors TABLE (node_id NVARCHAR(1000) ); --UNIQUEIDENTIFIER
+        DELETE FROM @neighbors;
         INSERT INTO @neighbors
         SELECT DISTINCT $from_id FROM dbo.Reposted WHERE $to_id = @person_id
         UNION
@@ -166,12 +238,24 @@ BEGIN
         -- Maximum possible edges between neighbors
         SET @possible_edges = @out_neighbors * (@out_neighbors - 1) / 2;
 
-        -- Count actual edges between neighbors
+        -- Count unique undirected neighbor-neighbor edges.
+        -- Parallel repost edges must not inflate the clustering coefficient.
         SELECT @actual_triangles = COUNT(*)
         FROM @neighbors n1
-        JOIN dbo.Reposted r ON n1.node_id = r.$from_id
-        JOIN @neighbors n2 ON r.$to_id = n2.node_id
-        WHERE n1.node_id < n2.node_id;
+        JOIN @neighbors n2
+          ON n1.node_id < n2.node_id
+        WHERE EXISTS (
+            SELECT 1
+            FROM dbo.Reposted r
+            WHERE r.$from_id = n1.node_id
+              AND r.$to_id = n2.node_id
+        )
+           OR EXISTS (
+            SELECT 1
+            FROM dbo.Reposted r
+            WHERE r.$from_id = n2.node_id
+              AND r.$to_id = n1.node_id
+        );
 
         -- Clustering coefficient
         INSERT INTO #clustering_temp
@@ -199,10 +283,9 @@ GO
 -- ============================================================================
 -- SECTION 4: SIMPLE BETWEENNESS CENTRALITY (Via Shortest Paths)
 -- ============================================================================
--- Betweenness: count how many shortest paths pass through a node
--- Full betweenness requires all-pairs shortest paths; here we show edge betweenness
--- (For true node betweenness, consider computing this in R; SQL can be slow for large graphs)
--- TODO : Implement full node betweenness - using R
+-- Two-hop edge betweenness: counts source-target pairs that traverse an edge
+-- in exactly two directed hops. It is explicitly an approximation.
+-- True all-pairs edge betweenness is computed by the R igraph pipeline.
 
 USE [BlueSkyNet]
 GO
@@ -217,17 +300,18 @@ GO
 CREATE OR ALTER   PROCEDURE [dbo].[sp_ComputeEdgeBetweenness]
 AS
 BEGIN
+    SET NOCOUNT ON;
+
     CREATE TABLE #edge_betweenness (
         repost_id NVARCHAR(1000) NOT NULL PRIMARY KEY,
-        betweenness INT
+        betweenness FLOAT
     );
 
-    -- For each edge, count shortest paths that use it
-    -- Simplified: count 2-hop paths through each edge
+    -- Count distinct (source, destination) pairs with exactly two directed hops.
     INSERT INTO #edge_betweenness
     SELECT 
         r.$edge_id,
-        COUNT(DISTINCT CONCAT(p1.handle, p3.handle)) AS betweenness
+        COUNT(DISTINCT CONCAT(p1.handle, '|', p3.handle)) AS betweenness
     FROM dbo.Reposted r
     JOIN dbo.Person p1 ON r.$from_id = p1.$node_id
     JOIN dbo.Person p2 ON r.$to_id = p2.$node_id
@@ -236,16 +320,12 @@ BEGIN
     WHERE p1.$node_id <> p3.$node_id
     GROUP BY r.$edge_id;
 
-    -- Update Person table with closeness values
-    /*
-    UPDATE p
+    UPDATE r
     SET betweenness = c.betweenness
-    FROM dbo.Person p
-    JOIN #edge_betweenness c ON p.handle = c.handle;
+    FROM dbo.Reposted AS r
+    JOIN #edge_betweenness AS c ON r.$edge_id = c.repost_id;
 
-
-    DROP TABLE #edge_betweenness;*/
-    SELECT * FROM #edge_betweenness;
+    DROP TABLE #edge_betweenness;
 END;
 GO
 
@@ -359,9 +439,9 @@ BEGIN
 
     UPDATE dbo.Person
     SET influence_score = (
-        0.3 * (CAST(posts_authored AS FLOAT) / NULLIF(@max_posts, 0)) +
-        0.3 * (CAST(reposts_made AS FLOAT) / NULLIF(@max_reposts_made, 0)) +
-        0.4 * (CAST(reposts_received AS FLOAT) / NULLIF(@max_reposts_received, 0))
+        0.3 * (CAST(COALESCE(posts_authored, 0) AS FLOAT) / NULLIF(@max_posts, 0)) +
+        0.3 * (CAST(COALESCE(reposts_made, 0) AS FLOAT) / NULLIF(@max_reposts_made, 0)) +
+        0.4 * (CAST(COALESCE(reposts_received, 0) AS FLOAT) / NULLIF(@max_reposts_received, 0))
     ) * 100  -- Scale to 0-100
     WHERE @max_posts > 0 OR @max_reposts_made > 0 OR @max_reposts_received > 0;
 END;
@@ -444,6 +524,9 @@ CREATE OR ALTER PROCEDURE [dbo].[GetTopInfluencers]
     @metric_name NVARCHAR(50) = 'pagerank'  -- 'pagerank', 'betweenness', 'authority', 'degree'
 AS
 BEGIN
+    IF @top_n < 1
+        THROW 50002, '@top_n must be at least 1.', 1;
+
     IF @metric_name = 'pagerank'
         SELECT TOP (@top_n) 
             handle, pagerank, in_degree, out_degree, 
@@ -517,12 +600,24 @@ BEGIN
         cs.avg_authority,
         cs.avg_local_clustering,
         COUNT(DISTINCT p.handle) AS member_count,
-        STRING_AGG(p.handle, ', ') WITHIN GROUP (ORDER BY p.pagerank DESC) AS top_members
+        tm.top_members
     FROM dbo.CommunityStats cs
     LEFT JOIN dbo.Person p ON p.community = cs.community_id
+    CROSS APPLY (
+        SELECT STRING_AGG(top_member.handle, ', ')
+               WITHIN GROUP (ORDER BY top_member.pagerank DESC) AS top_members
+        FROM (
+            SELECT TOP (10) p2.handle, p2.pagerank
+            FROM dbo.Person p2
+            WHERE p2.community = cs.community_id
+              AND p2.pagerank IS NOT NULL
+            ORDER BY p2.pagerank DESC
+        ) AS top_member
+    ) AS tm
     WHERE cs.metric_snapshot_id = @metric_snapshot_id
     GROUP BY cs.community_id, cs.community_size, cs.internal_edges, 
-             cs.avg_internal_degree, cs.avg_pagerank, cs.avg_authority, cs.avg_local_clustering
+             cs.avg_internal_degree, cs.avg_pagerank, cs.avg_authority,
+             cs.avg_local_clustering, tm.top_members
     ORDER BY cs.community_size DESC;
 END;
 GO
@@ -547,7 +642,13 @@ CREATE OR ALTER PROCEDURE [dbo].[CompareMetricsOverTime]
     @top_n INT = 10
 AS
 BEGIN
+    SET NOCOUNT ON;
+
+    IF @top_n < 1
+        THROW 50001, '@top_n must be at least 1.', 1;
+
     SELECT 
+        TOP (@top_n)
         gm.analysis_timestamp,
         gm.network_size,
         gm.edge_count,
@@ -577,19 +678,26 @@ GO
 CREATE OR ALTER     PROCEDURE [dbo].[sp_ComputeEdgeweight]
 AS
 BEGIN
-    WITH weighted_edges AS (
-    SELECT 
-        r.$edge_id as [edge_Id],
-        
-        EXP(-0.01 * DATEDIFF(DAY, r.edgeStarts, SYSUTCDATETIME())) AS weight
-    FROM dbo.Reposted r
-)
---SELECT * FROM weighted_edges
-UPDATE r
-SET r.weight = w.weight
-FROM dbo.Reposted r
-JOIN weighted_edges w
-    ON r.$edge_id = w.edge_Id
+    SET NOCOUNT ON;
+
+    UPDATE r
+    SET r.weight = CASE
+        WHEN r.edgeEnds IS NULL
+         AND r.repost_event_at IS NULL
+         AND r.posted_on IS NULL
+         AND r.edgeStarts IS NULL
+        THEN 1.0
+        ELSE EXP(-0.01 * CASE
+            WHEN DATEDIFF(DAY,
+                    COALESCE(r.edgeEnds, r.repost_event_at, r.posted_on, r.edgeStarts),
+                    SYSUTCDATETIME()) > 0
+            THEN DATEDIFF(DAY,
+                    COALESCE(r.edgeEnds, r.repost_event_at, r.posted_on, r.edgeStarts),
+                    SYSUTCDATETIME())
+            ELSE 0
+        END)
+    END
+    FROM dbo.Reposted AS r;
 END;
 GO
 
