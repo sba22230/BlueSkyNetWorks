@@ -274,4 +274,13 @@ community_stats <- vis_nodes |>
 cat(sprintf(" Community analysis complete:\n"))
 datatable(community_stats)
 
+tryCatch(
+  {
+    dbExecute(odbc_con, "EXEC Insert_community_stats;")
+  },
+  error = function(e) {
+    cat("  ⚠ Community stats computation warning:", e$message, "\n")
+  }
+)
+
 cat("Interactive visualization ready with precomputed layout.\n")

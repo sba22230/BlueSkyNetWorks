@@ -279,6 +279,20 @@ write_csv2(
   file = project_path("docs/data", "network_metrics_comparison.csv")
 )
 
+cat(
+  "\n=== Step 3f: Run Network metrics stored procedures in SQL server===\n"
+)
+
+tryCatch(
+  {
+    dbExecute(odbc_con, "EXEC InsertGlobalMetrics;")
+  },
+  error = function(e) {
+    cat("  ⚠ Global Metrics computation warning:", e$message, "\n")
+  }
+)
+
+
 
 # ============================================================================ #
 #### Step 3f: Plotting Network - Components ####
