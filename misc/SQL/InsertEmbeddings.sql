@@ -1,5 +1,56 @@
 SET NOCOUNT ON;
 
+IF OBJECT_ID('tempdb..#poster_updates') IS NOT NULL
+    DROP TABLE #poster_updates;
+
+IF OBJECT_ID('tempdb..#poster_update_batch') IS NOT NULL
+    DROP TABLE #poster_update_batch;
+
+SELECT PosterID
+INTO #poster_updates
+FROM dbo.posters
+WHERE NULLIF(LTRIM(RTRIM(description)), N'') IS NOT NULL;
+
+CREATE TABLE #poster_update_batch
+(
+    PosterID int NOT NULL PRIMARY KEY
+);
+
+SELECT COUNT(*) AS rows_to_update FROM #poster_updates;
+
+DECLARE @BatchRows AS INT = 1;
+DECLARE @RowsUpdated AS INT;
+
+WHILE @BatchRows > 0
+BEGIN
+    DELETE FROM #poster_update_batch;
+
+    INSERT INTO #poster_update_batch (PosterID)
+    SELECT TOP (200) PosterID
+    FROM #poster_updates
+    ORDER BY PosterID;
+
+    SET @BatchRows = @@ROWCOUNT;
+
+    IF @BatchRows > 0
+    BEGIN
+        UPDATE p
+        SET desc_embbeded = dbo.GenerateDescriptionEmbedding(p.description)
+        FROM dbo.posters AS p
+        INNER JOIN #poster_update_batch AS b
+            ON b.PosterID = p.PosterID;
+
+        SET @RowsUpdated = @@ROWCOUNT;
+
+        DELETE u
+        FROM #poster_updates AS u
+        INNER JOIN #poster_update_batch AS b
+            ON b.PosterID = u.PosterID;
+
+        PRINT CONCAT('Updated ', @RowsUpdated, ' rows');
+    END;
+END;
+
 IF OBJECT_ID('tempdb..#todo') IS NOT NULL
     DROP TABLE #todo;
 
