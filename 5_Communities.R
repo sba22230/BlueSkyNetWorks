@@ -167,7 +167,12 @@ plot_community_svg <- function(entry, pal, save_graph_svg) {
 rxExec(
   FUN = process_Community,
   entry = rxElemArg(community_layouts),
-  colour_selection = pal
+  colour_selection = pal,
+  execObjects = c("process_Community", "build_tidy_posts"),
+  packagesToLoad = c(
+    "igraph", "dplyr", "stringr", "tidytext",
+    "wordcloud", "RColorBrewer"
+  )
 )
 # rxExec(
 #   FUN = plot_community_svg, # change this function to plot one graph, sentiment, word plot, and degree

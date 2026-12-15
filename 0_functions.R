@@ -1786,12 +1786,12 @@ process_Community <- function(
     stop("Community layouts must be a named list.", call. = FALSE)
   }
 
-  if (net_size > 2500) {
+  if (net_size > 1300) {
     selected_layout_name <- "drl_fast"
-  } else if (net_size >= 1000) {
-    selected_layout_name <- "nicely"
-  } else {
+  } else if (net_size >= 800) {
     selected_layout_name <- "lgl"
+  } else {
+    selected_layout_name <- "nicely"
   }
 
   coords <- layouts[[selected_layout_name]]
