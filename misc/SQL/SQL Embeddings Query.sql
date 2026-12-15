@@ -28,19 +28,14 @@ SELECT TOP (1)
 FROM dbo.reposts_raw AS t
 WHERE NULLIF(LTRIM(RTRIM(t.description)), N'') IS NOT NULL;
 
-SELECT
+SELECT top (10)
     DESCRIPTION,
     AI_GENERATE_EMBEDDINGS(
         DESCRIPTION USE MODEL DescEmbeddings
     ) AS Embedding
-FROM dbo.reposts_raw
+FROM dbo.posters
 WHERE NULLIF(LTRIM(RTRIM(DESCRIPTION)), N'') IS NOT NULL;
 
-UPDATE t
-    SET [desc_embedded] = AI_GENERATE_EMBEDDINGS(t.description USE MODEL DescEmbeddings)
-FROM dbo.reposts_raw AS t
-WHERE NULLIF(LTRIM(RTRIM(DESCRIPTION)), N'') IS NOT NULL 
-AND t.desc_embedded IS NULL;
 
 
 
