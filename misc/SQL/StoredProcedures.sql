@@ -463,48 +463,7 @@ SET QUOTED_IDENTIFIER ON
 GO
 
 -- Procedure: Insert global metrics from R output
-CREATE OR ALTER PROCEDURE [dbo].[InsertGlobalMetrics]
-    @network_size INT,
-    @edge_count INT,
-    @dyad_count INT,
-    @density FLOAT,
-    @reciprocity_edgewise FLOAT,
-    @reciprocity_dyadic FLOAT,
-    @diameter INT,
-    @avg_path_length FLOAT,
-    @num_components INT,
-    @giant_component_size INT,
-    @giant_component_pct FLOAT,
-    @global_clustering FLOAT,
-    @avg_local_clustering FLOAT,
-    @centralization_indegree FLOAT,
-    @num_communities INT,
-    @modularity FLOAT,
-    @search_term NVARCHAR(255) = NULL,
-    @analysis_notes NVARCHAR(MAX) = NULL,
-    @metric_id INT OUTPUT
-AS
-BEGIN
-    INSERT INTO dbo.GlobalNetworkMetrics (
-        search_term, network_size, edge_count, dyad_count,
-        density, reciprocity_edgewise, reciprocity_dyadic,
-        diameter, avg_path_length, num_components, giant_component_size, giant_component_pct,
-        global_clustering, avg_local_clustering, centralization_indegree,
-        num_communities, modularity, analysis_notes
-    )
-    VALUES (
-        @search_term, @network_size, @edge_count, @dyad_count,
-        @density, @reciprocity_edgewise, @reciprocity_dyadic,
-        @diameter, @avg_path_length, @num_components, @giant_component_size, @giant_component_pct,
-        @global_clustering, @avg_local_clustering, @centralization_indegree,
-        @num_communities, @modularity, @analysis_notes
-    );
-    
-    SET @metric_id = SCOPE_IDENTITY();
-END;
-GO
-
-
+-- See InsertGlobalMetrics.sql
 
 -- Procedure: Get top influencers by various measures
 USE [BlueSkyNet]
