@@ -1,5 +1,13 @@
 SET NOCOUNT ON;
 
+IF EXISTS (SELECT 1
+           FROM   sys.columns
+           WHERE  object_id = OBJECT_ID(N'dbo.posters')
+                  AND name = N'desc_embbeded'
+                  AND is_nullable = 0)
+    ALTER TABLE dbo.posters
+    ALTER COLUMN desc_embbeded vector(384, float32) NULL;
+
 IF OBJECT_ID('tempdb..#poster_updates') IS NOT NULL
     DROP TABLE #poster_updates;
 
@@ -9,9 +17,10 @@ IF OBJECT_ID('tempdb..#poster_update_batch') IS NOT NULL
 SELECT PosterID
 INTO   #poster_updates
 FROM   dbo.posters
-WHERE  NULLIF (LTRIM (
-                   RTRIM (description)
-               ), N'') IS NOT NULL;
+WHERE  desc_embbeded IS NULL
+       AND NULLIF (LTRIM (
+                       RTRIM (description)
+                   ), N'') IS NOT NULL;
 
 CREATE TABLE #poster_update_batch (
     PosterID INT NOT NULL PRIMARY KEY
@@ -37,11 +46,12 @@ WHILE @BatchRows > 0
         IF @BatchRows > 0
             BEGIN
                 UPDATE p
-                SET    desc_embedded = dbo.GenerateDescriptionEmbedding(p.description)
+                SET    desc_embbeded = dbo.GenerateDescriptionEmbedding(p.description)
                 FROM   dbo.posters AS p
                        INNER JOIN
                        #poster_update_batch AS b
-                       ON b.PosterID = p.PosterID;
+                       ON b.PosterID = p.PosterID
+                WHERE  p.desc_embbeded IS NULL;
                 SET @RowsUpdated = @@ROWCOUNT;
                 DELETE u
                 FROM   #poster_updates AS u
@@ -86,7 +96,7 @@ WHILE @RowsInserted > 0
             did,
             handle,
             description,
-            desc_embedded
+            desc_embbeded
         )
         SELECT did,
                handle,

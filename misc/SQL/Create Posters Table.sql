@@ -12,7 +12,7 @@ CREATE TABLE [dbo].[posters](
 	[did] [nvarchar](255) NOT NULL,
 	[handle] [nvarchar](255) NOT NULL,
 	[description] [nvarchar](max) NOT NULL,
-	[desc_embbeded] [vector](384, float32) NOT NULL,
+	[desc_embbeded] [vector](384, float32) NULL,
 	[PosterID] [int] IDENTITY(1,1) NOT NULL,
 	[location_country_code] [char](2) NULL,
 	[location_jurisdiction] [nvarchar](50) NULL,

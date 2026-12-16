@@ -28,10 +28,10 @@ WHERE r.rn = 1
   );
 
 UPDATE t
-    SET [desc_embedded] = AI_GENERATE_EMBEDDINGS(t.description USE MODEL DescEmbeddings)
+    SET [desc_embbeded] = AI_GENERATE_EMBEDDINGS(t.description USE MODEL DescEmbeddings)
 FROM dbo.posters AS t
 WHERE NULLIF(LTRIM(RTRIM(DESCRIPTION)), N'') IS NOT NULL 
-AND t.desc_embedded IS NULL;
+AND t.desc_embbeded IS NULL;
 
 
 UPDATE dbo.posters
