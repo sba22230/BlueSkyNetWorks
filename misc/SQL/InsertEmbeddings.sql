@@ -3,10 +3,9 @@ SET NOCOUNT ON;
 IF EXISTS (SELECT 1
            FROM   sys.columns
            WHERE  object_id = OBJECT_ID(N'dbo.posters')
-                  AND name = N'desc_embbeded'
+                  AND name = N'desc_embedded'
                   AND is_nullable = 0)
-    ALTER TABLE dbo.posters
-    ALTER COLUMN desc_embbeded vector(384, float32) NULL;
+    ALTER TABLE dbo.posters ALTER COLUMN desc_embedded VECTOR(384, float32) NULL;
 
 IF OBJECT_ID('tempdb..#poster_updates') IS NOT NULL
     DROP TABLE #poster_updates;
@@ -17,7 +16,7 @@ IF OBJECT_ID('tempdb..#poster_update_batch') IS NOT NULL
 SELECT PosterID
 INTO   #poster_updates
 FROM   dbo.posters
-WHERE  desc_embbeded IS NULL
+WHERE  desc_embedded IS NULL
        AND NULLIF (LTRIM (
                        RTRIM (description)
                    ), N'') IS NOT NULL;
@@ -46,21 +45,23 @@ WHILE @BatchRows > 0
         IF @BatchRows > 0
             BEGIN
                 UPDATE p
-                SET    desc_embbeded = dbo.GenerateDescriptionEmbedding(p.description)
+                SET    desc_embedded = dbo.GenerateDescriptionEmbedding(p.description)
                 FROM   dbo.posters AS p
                        INNER JOIN
                        #poster_update_batch AS b
                        ON b.PosterID = p.PosterID
-                WHERE  p.desc_embbeded IS NULL;
+                WHERE  p.desc_embedded IS NULL;
                 SET @RowsUpdated = @@ROWCOUNT;
                 DELETE u
                 FROM   #poster_updates AS u
                        INNER JOIN
                        #poster_update_batch AS b
                        ON b.PosterID = u.PosterID;
-                PRINT CONCAT('Updated ', @RowsUpdated, ' rows');
             END
+        
     END
+    PRINT CONCAT('Updated ', @RowsUpdated, ' rows');
+
 /*
 IF OBJECT_ID('tempdb..#todo') IS NOT NULL
     DROP TABLE #todo;
