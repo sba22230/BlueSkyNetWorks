@@ -2,6 +2,38 @@ DROP INDEX [VectorIndex-cosine] ON [dbo].[posters];
 GO
 /* Clear previous classifications if rerunning */
 
+;WITH Ranked AS
+(
+    SELECT
+        did,
+        handle,
+        description,
+        ROW_NUMBER() OVER (
+            PARTITION BY did
+            ORDER BY handle, description
+        ) AS rn
+    FROM dbo.reposts_raw
+    WHERE did IS NOT NULL
+      AND description IS NOT NULL
+)
+INSERT INTO dbo.posters (did, handle, description)
+SELECT r.did, r.handle, r.description
+FROM Ranked AS r
+WHERE r.rn = 1
+  AND NOT EXISTS
+  (
+      SELECT 1
+      FROM dbo.posters AS p
+      WHERE p.did = r.did
+  );
+
+UPDATE t
+    SET [desc_embedded] = AI_GENERATE_EMBEDDINGS(t.description USE MODEL DescEmbeddings)
+FROM dbo.posters AS t
+WHERE NULLIF(LTRIM(RTRIM(DESCRIPTION)), N'') IS NOT NULL 
+AND t.desc_embedded IS NULL;
+
+
 UPDATE dbo.posters
 SET
     location_country_code = NULL,

@@ -35,7 +35,7 @@ BEGIN
     IF @BatchRows > 0
     BEGIN
         UPDATE p
-        SET desc_embbeded = dbo.GenerateDescriptionEmbedding(p.description)
+        SET desc_embedded = dbo.GenerateDescriptionEmbedding(p.description)
         FROM dbo.posters AS p
         INNER JOIN #poster_update_batch AS b
             ON b.PosterID = p.PosterID;
