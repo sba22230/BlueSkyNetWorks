@@ -62,7 +62,7 @@ WHERE r.rn = 1
 SELECT PosterID
 INTO #poster_updates
 FROM dbo.posters
-WHERE desc_embbeded IS NULL
+WHERE desc_embedded IS NULL
   AND NULLIF(LTRIM(RTRIM(description)), N'') IS NOT NULL;
 
 CREATE TABLE #poster_update_batch
@@ -90,11 +90,11 @@ BEGIN
     IF @BatchRows > 0
     BEGIN
         UPDATE p
-        SET desc_embbeded = dbo.GenerateDescriptionEmbedding(p.description)
+        SET desc_embedded = dbo.GenerateDescriptionEmbedding(p.description)
         FROM dbo.posters AS p
         INNER JOIN #poster_update_batch AS b
             ON b.PosterID = p.PosterID
-        WHERE p.desc_embbeded IS NULL;
+        WHERE p.desc_embedded IS NULL;
 
         SET @RowsUpdated += @@ROWCOUNT;
 
@@ -108,7 +108,7 @@ END;
 PRINT CONCAT('Updated ', @RowsUpdated, ' rows');
 
 CREATE VECTOR INDEX [VectorIndex-cosine]
-    ON [dbo].[posters] ([desc_embbeded])
+    ON [dbo].[posters] ([desc_embedded])
     WITH
     (
         TYPE = 'DISKANN',
