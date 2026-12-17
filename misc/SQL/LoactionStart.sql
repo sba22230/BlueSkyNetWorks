@@ -100,10 +100,20 @@ ORDER BY poster_count DESC;
 -- Run the location update here.
 
 CREATE VECTOR INDEX [VectorIndex-cosine]
-    ON [dbo].[posters] ([desc_embbeded])
+    ON [dbo].[posters] ([desc_embedded])
     WITH
     (
         TYPE = 'DISKANN',
         METRIC = 'COSINE'
+    );
+GO
+
+
+CREATE VECTOR INDEX [VectorIndex-euclidean]
+    ON [dbo].[posters] ([desc_embedded])
+    WITH
+    (
+        TYPE = 'DISKANN',
+        METRIC = 'EUCLIDEAN'
     );
 GO

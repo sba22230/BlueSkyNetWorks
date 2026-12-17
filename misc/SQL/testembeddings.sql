@@ -28,3 +28,22 @@ END;
 
 CLOSE description_cursor;
 DEALLOCATE description_cursor;
+
+
+
+select dbo.GenerateDescriptionEmbedding('NULL')
+
+DECLARE @searchVector VECTOR(384);
+SELECT @searchVector = AI_GENERATE_EMBEDDINGS('Based in Ireland' USE MODEL DescEmbeddings);
+
+SELECT t.handle, t.description, s.distance
+FROM VECTOR_SEARCH(
+    TABLE = dbo.Posters AS t,
+    COLUMN = desc_embedded,
+    SIMILAR_TO = @searchVector,
+    METRIC = 'cosine',
+    TOP_N = 10
+) AS s
+ORDER BY s.distance;
+
+
