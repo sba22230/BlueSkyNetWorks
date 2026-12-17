@@ -13,6 +13,14 @@ IF OBJECT_ID('tempdb..#poster_updates') IS NOT NULL
 IF OBJECT_ID('tempdb..#poster_update_batch') IS NOT NULL
     DROP TABLE #poster_update_batch;
 
+-- Drop the existing vector index to avoid conflicts during updates
+DROP INDEX [VectorIndex-cosine]
+    ON [dbo].[posters];
+
+-- To go update the posters table with new posters from reposts_raw
+
+
+GO
 SELECT PosterID
 INTO   #poster_updates
 FROM   dbo.posters
@@ -58,6 +66,16 @@ WHILE @BatchRows > 0
                        #poster_update_batch AS b
                        ON b.PosterID = u.PosterID;
             END
-        
     END
-    PRINT CONCAT('Updated ', @RowsUpdated, ' rows');
+
+PRINT CONCAT('Updated ', @RowsUpdated, ' rows');
+
+-- recreate the vector index after updates are complete
+CREATE VECTOR INDEX [VectorIndex-euclidean]
+    ON [dbo].[posters] ([desc_embedded]) WITH (
+    TYPE = 'DISKANN',
+    METRIC = 'EUCLIDEAN'
+);
+
+
+GO
