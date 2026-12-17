@@ -533,9 +533,7 @@ centrality_sql <- RxSqlServerData(
 )
 rxDataStep(centrality_df, centrality_sql, overwrite = TRUE)
 
-dbExecute(
-  odbc_con,
-  "
+update_centrality_metrics <- "
   UPDATE p
   SET p.pagerank   = c.pagerank,
       p.pagerank_norm = c.pagerank_norm,
@@ -555,8 +553,10 @@ dbExecute(
       p.local_clustering = c.local_clustering
       
   FROM dbo.Person AS p
-  JOIN dbo.centrality_tmp AS c ON p.handle = c.name;
-"
+  JOIN dbo.centrality_tmp AS c ON p.handle = c.name;"
+dbExecute(
+  odbc_con,
+  update_centrality_metrics
 )
 #### Step 2l: Created network metrics using igraph in R (via RevoScaleR) ####
 cat(
@@ -644,7 +644,28 @@ write_parquet(edges, project_path("docs", "graphs", "speirgorm_edges.parquet"))
 cat(
   "\n=== Step 2m: Created edges and nodes csv files for later ===\n"
 )
+#### Step 2n: Run remaining stored procedures in SQL server ####
+cat(
+  "\n=== Step 2n: Run remaining stored procedures in SQL server===\n"
+)
 
+tryCatch(
+  {
+    dbExecute(odbc_con, "EXEC InsertGlobalMetrics;")
+  },
+  error = function(e) {
+    cat("  ⚠ Global Metrics computation warning:", e$message, "\n")
+  }
+)
+
+tryCatch(
+  {
+    dbExecute(odbc_con, "EXEC Insert_community_stats;")
+  },
+  error = function(e) {
+    cat("  ⚠ Community stats computation warning:", e$message, "\n")
+  }
+)
 
 tobermvd <- c(
   "posts_local",

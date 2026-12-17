@@ -25,7 +25,9 @@ BEGIN
 END;
 
 DROP INDEX IF EXISTS [VectorIndex-cosine] ON [dbo].[posters];
+GO
 DROP INDEX IF EXISTS [VectorIndex-euclidean] ON [dbo].[posters];
+GO
 
 ;WITH ranked_reposts AS
 (

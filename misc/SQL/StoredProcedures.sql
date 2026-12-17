@@ -526,6 +526,134 @@ GO
 
 
 
+-- Procedure: Insert community statistics
+CREATE OR ALTER PROCEDURE [dbo].[insert_community_stats]
+    @metric_snapshot_id INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @metric_snapshot_id IS NULL
+        SELECT TOP (1) @metric_snapshot_id = metric_id
+        FROM dbo.GlobalNetworkMetrics
+        ORDER BY analysis_timestamp DESC;
+
+    IF @metric_snapshot_id IS NULL
+        THROW 50003, 'No metric snapshot exists; run InsertGlobalMetrics first.', 1;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM dbo.GlobalNetworkMetrics
+        WHERE metric_id = @metric_snapshot_id
+    )
+        THROW 50004, 'The specified metric snapshot does not exist.', 1;
+
+    ;WITH CommunityMembers AS (
+        SELECT
+            p.community AS community_id,
+            COUNT(DISTINCT p.handle) AS community_size,
+            AVG(CONVERT(FLOAT, p.in_degree) + CONVERT(FLOAT, p.out_degree)) AS avg_internal_degree,
+            AVG(p.pagerank) AS avg_pagerank,
+            AVG(p.authority_score) AS avg_authority,
+            AVG(p.betweenness) AS avg_betweenness,
+            AVG(p.local_clustering) AS avg_local_clustering
+        FROM dbo.Person AS p
+        WHERE p.community IS NOT NULL
+        GROUP BY p.community
+    ),
+    CommunityEdges AS (
+        SELECT
+            p_from.community AS from_community_id,
+            p_to.community AS to_community_id,
+            r.posted_on
+        FROM dbo.Reposted AS r
+        JOIN dbo.Person AS p_from
+            ON r.$from_id = p_from.$node_id
+        JOIN dbo.Person AS p_to
+            ON r.$to_id = p_to.$node_id
+    ),
+    CommunityEdgeCounts AS (
+        SELECT
+            from_community_id AS community_id,
+            SUM(CASE WHEN from_community_id = to_community_id THEN CONVERT(FLOAT, 1) ELSE CONVERT(FLOAT, 0) END) AS internal_edges
+        FROM CommunityEdges
+        WHERE from_community_id IS NOT NULL
+        GROUP BY from_community_id
+    ),
+    CommunityEdgeDates AS (
+        SELECT
+            endpoint.community_id,
+            MIN(e.posted_on) AS earliest_post,
+            MAX(e.posted_on) AS latest_post
+        FROM CommunityEdges AS e
+        CROSS APPLY (VALUES (e.from_community_id), (e.to_community_id)) AS endpoint(community_id)
+        WHERE endpoint.community_id IS NOT NULL
+        GROUP BY endpoint.community_id
+    ),
+    CommunityData AS (
+        SELECT
+            @metric_snapshot_id AS metric_snapshot_id,
+            m.community_id,
+            m.community_size,
+            COALESCE(ec.internal_edges, 0) AS internal_edges,
+            COALESCE(m.avg_internal_degree, 0) AS avg_internal_degree,
+            COALESCE(m.avg_pagerank, 0) AS avg_pagerank,
+            COALESCE(m.avg_authority, 0) AS avg_authority,
+            COALESCE(m.avg_betweenness, 0) AS avg_betweenness,
+            COALESCE(m.avg_local_clustering, 0) AS avg_local_clustering,
+            ed.earliest_post,
+            ed.latest_post
+        FROM CommunityMembers AS m
+        LEFT JOIN CommunityEdgeCounts AS ec
+            ON ec.community_id = m.community_id
+        LEFT JOIN CommunityEdgeDates AS ed
+            ON ed.community_id = m.community_id
+    )
+    MERGE dbo.CommunityStats AS tgt
+    USING CommunityData AS src
+        ON tgt.metric_snapshot_id = src.metric_snapshot_id
+       AND tgt.community_id = src.community_id
+    WHEN MATCHED THEN
+        UPDATE SET
+            tgt.community_size = src.community_size,
+            tgt.internal_edges = src.internal_edges,
+            tgt.avg_internal_degree = src.avg_internal_degree,
+            tgt.avg_pagerank = src.avg_pagerank,
+            tgt.avg_authority = src.avg_authority,
+            tgt.avg_betweenness = src.avg_betweenness,
+            tgt.avg_local_clustering = src.avg_local_clustering,
+            tgt.earliest_post = src.earliest_post,
+            tgt.latest_post = src.latest_post
+    WHEN NOT MATCHED THEN
+        INSERT (
+            metric_snapshot_id,
+            community_id,
+            community_size,
+            internal_edges,
+            avg_internal_degree,
+            avg_pagerank,
+            avg_authority,
+            avg_betweenness,
+            avg_local_clustering,
+            earliest_post,
+            latest_post
+        )
+        VALUES (
+            src.metric_snapshot_id,
+            src.community_id,
+            src.community_size,
+            src.internal_edges,
+            src.avg_internal_degree,
+            src.avg_pagerank,
+            src.avg_authority,
+            src.avg_betweenness,
+            src.avg_local_clustering,
+            src.earliest_post,
+            src.latest_post
+        );
+END;
+GO
+
 -- Procedure: Get community summary
 USE [BlueSkyNet]
 GO

@@ -108,12 +108,3 @@ CREATE VECTOR INDEX [VectorIndex-cosine]
     );
 GO
 
-
-CREATE VECTOR INDEX [VectorIndex-euclidean]
-    ON [dbo].[posters] ([desc_embedded])
-    WITH
-    (
-        TYPE = 'DISKANN',
-        METRIC = 'EUCLIDEAN'
-    );
-GO
