@@ -393,7 +393,7 @@ cond_leiden <- conductance(as_undirected(g), membership_leiden)
 dens_walktrap <- internal_density(g, membership_walktrap)
 dens_louvain <- internal_density(g, membership_louvain)
 dens_leiden <- internal_density(g, membership_leiden)
-
+library(tictoc)
 # Silhouette: node-level cohesion vs. separation, aggregated to algorithm level
 # (higher / less negative is better; batched version used for memory efficiency)
 tic()

@@ -199,7 +199,7 @@ GO
 -- Run the location update here.
 
 CREATE VECTOR INDEX [VectorIndex-cosine]
-    ON [dbo].[posters] ([desc_embbeded])
+    ON [dbo].[posters] ([desc_embedded])
     WITH
     (
         TYPE = 'DISKANN',

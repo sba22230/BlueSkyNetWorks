@@ -56,6 +56,28 @@ posts_df <- rxImport(post_src)
 # save the network data frame for possible later use
 write_parquet(posts_df, project_path("data", "speirgorm_network.parquet"))
 
+#### Update the posters information 
+# Execute the proc InsertEmbeddings
+tryCatch(
+  {
+    dbExecute(odbc_con, "EXEC InsertEmbeddings;")
+  },
+  error = function(e) {
+    cat("  ⚠ Adding new posters and embeddings error:", e$message, "\n")
+  }
+)
+
+#### Update the posters Location information 
+
+tryCatch(
+  {
+    dbExecute(odbc_con, "EXEC InsertLocation;")
+  },
+  error = function(e) {
+    cat("  ⚠ Adding location to the posters:", e$message, "\n")
+  }
+)
+
 # --------------------------- # #
 #### Step 2b: Create deduplicated edges table on server ####
 #   edges columns: from, to, repost_uri, created_at
@@ -100,7 +122,7 @@ BEGIN
 -- 2. Create graph node table for persons
 CREATE TABLE Person (
     handle NVARCHAR(255) NOT NULL,        -- unique user handle
-    
+    location_code BIT,                    -- is the user based in Ireland
     first_seen DATE NULL,                 -- earliest appearance in dataset
     last_seen DATE NULL,                  -- latest appearance
 
@@ -152,6 +174,7 @@ cat("\n=== Step 2c: populate the Nodes and Edges tables ===\n")
 
 populate_person_sql <- "INSERT INTO dbo.Person (
     handle,
+    location_code,
     first_seen,
     last_seen,
     posts_authored,
@@ -161,36 +184,53 @@ populate_person_sql <- "INSERT INTO dbo.Person (
     total_replies_on_posts,
     total_bookmarks_on_posts
 )
-SELECT
-    handle,
-
-    MIN(PostedOn) AS first_seen,
-    MAX(PostedOn) AS last_seen,
-
-    SUM(CASE WHEN role = 'author' THEN 1 ELSE 0 END) AS posts_authored,
-    SUM(CASE WHEN role = 'reposter' THEN 1 ELSE 0 END) AS reposts_made,
-    SUM(CASE WHEN role = 'author' THEN reposts_received ELSE 0 END) AS reposts_received, 
-    MAX(like_count) AS total_likes_on_posts,
-    MAX(reply_count) AS total_replies_on_posts,
-    MAX(bookmark_count) AS total_bookmarks_on_posts
-FROM (
-    --------------------------------------------------------------------
-    -- Canonical network data frame
-    --------------------------------------------------------------------
-    SELECT  P.author_handle AS handle, COUNT(DISTINCT P.uri) AS IndividualPosts, CAST(P.indexedAt AS date) AS PostedOn, 'author' AS role, MAX(P.repost_count) AS reposts_received, P.like_count, P.reply_count, P.bookmark_count
-    FROM      posts_raw AS P INNER JOIN
-                 reposts_raw AS RP ON P.uri = RP.uri
-    GROUP BY P.author_handle, CAST(P.indexedAt AS date), P.like_count, P.reply_count, P.bookmark_count
-    UNION ALL
-    SELECT
-        RP.handle AS handle,1 AS IndividualPosts, 
-        CAST(P.indexedAt AS date) AS PostedOn,
-        'reposter' AS role,
-        0 AS reposts_received, P.like_count, P.reply_count, P.bookmark_count
-    FROM posts_raw AS P
-    INNER JOIN reposts_raw AS RP ON P.uri = RP.uri
-) AS X
-GROUP BY handle;"
+SELECT   X.handle,
+         COALESCE (U.location_code, 0) AS location_code,
+         MIN(X.PostedOn) AS first_seen,
+         MAX(X.PostedOn) AS last_seen,
+         SUM(CASE WHEN role = 'author' THEN 1 ELSE 0 END) AS posts_authored,
+         SUM(CASE WHEN role = 'reposter' THEN 1 ELSE 0 END) AS reposts_made,
+         SUM(CASE WHEN role = 'author' THEN reposts_received ELSE 0 END) AS reposts_received,
+         MAX(X.like_count) AS total_likes_on_posts,
+         MAX(X.reply_count) AS total_replies_on_posts,
+         MAX(X.bookmark_count) AS total_bookmarks_on_posts
+FROM     (SELECT   P.author_handle AS handle,
+                   COUNT(DISTINCT P.uri) AS IndividualPosts,
+                   CAST (P.indexedAt AS DATE) AS PostedOn,
+                   'author' AS role,
+                   MAX(P.repost_count) AS reposts_received,
+                   P.like_count,
+                   P.reply_count,
+                   P.bookmark_count
+          FROM     posts_raw AS P
+                   INNER JOIN
+                   reposts_raw AS RP
+                   ON P.uri = RP.uri
+          GROUP BY P.author_handle,
+                   CAST (P.indexedAt AS DATE),
+                   P.like_count,
+                   P.reply_count,
+                   P.bookmark_count
+          UNION ALL
+          SELECT   RP.handle,
+                   1 AS IndividualPosts,
+                   CAST (P.indexedAt AS DATE) AS PostedOn,
+                   'reposter' AS role,
+                   0 AS reposts_received,
+                   P.like_count,
+                   P.reply_count,
+                   P.bookmark_count
+          FROM     posts_raw AS P
+                   INNER JOIN
+                   reposts_raw AS RP
+                   ON P.uri = RP.uri) AS X
+         LEFT OUTER JOIN
+         posters AS U
+         ON X.handle = U.handle
+WHERE X.handle <> 'handle.invalid'
+GROUP BY X.handle,
+         U.location_code
+         order by handle;"
 dbExecute(odbc_con, populate_person_sql)
 
 # --------------------------- #
@@ -376,6 +416,7 @@ ORDER BY r.posted_on DESC",
 
 nodes_rx <- RxSqlServerData(
   sqlQuery = "SELECT [handle] AS name
+      ,[location_code] AS location
       ,[first_seen] AS earliestPost
       ,[last_seen] AS latestPost
       ,[posts_authored]
@@ -449,7 +490,7 @@ centrality_df <- rxExec(
     comm <- cluster_leiden(
       as_undirected(g),
       objective_function = "modularity",
-      n_iterations = 90,
+      n_iterations = 180,
       initial_membership = V(g)$community,
       resolution = 1
     )
